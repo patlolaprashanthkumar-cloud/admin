@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/domain/models/student_profile.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/repositories/supabase_payments_repository.dart';
+import '../../domain/models/fee_payment_request.dart';
 import '../../domain/models/student_payment.dart';
 import '../../domain/repositories/payments_repository.dart';
 import 'payments_state.dart';
@@ -14,7 +15,7 @@ final paymentsRepositoryProvider = Provider<PaymentsRepository>((ref) {
   return SupabasePaymentsRepository();
 });
 
-/// StateNotifierProvider managing student payment history
+/// StateNotifierProvider managing student payment history and demand notes
 final studentPaymentsNotifierProvider =
     StateNotifierProvider<StudentPaymentsNotifier, PaymentsState>((ref) {
       final repo = ref.watch(paymentsRepositoryProvider);
@@ -33,7 +34,7 @@ class StudentPaymentsNotifier extends StateNotifier<PaymentsState> {
     }
   }
 
-  /// Loads payment transactions scoped strictly to the authenticated student's record
+  /// Loads payment transactions and fee requests scoped strictly to the authenticated student's record
   Future<void> loadPayments() async {
     if (_student == null) {
       state = state.copyWith(
@@ -46,12 +47,18 @@ class StudentPaymentsNotifier extends StateNotifier<PaymentsState> {
     state = state.copyWith(status: PaymentsStatus.loading);
 
     try {
-      final payments = await _repository.getStudentPayments(
-        _student.studentRecordId,
-      );
+      final results = await Future.wait([
+        _repository.getStudentPayments(_student.studentRecordId),
+        _repository.getStudentFeePaymentRequests(_student.studentRecordId),
+      ]);
+
+      final payments = results[0] as List<StudentPayment>;
+      final feeRequests = results[1] as List<FeePaymentRequest>;
+
       state = state.copyWith(
         status: PaymentsStatus.loaded,
         payments: payments,
+        feeRequests: feeRequests,
         errorMessage: null,
       );
     } catch (e, stack) {
@@ -63,7 +70,8 @@ class StudentPaymentsNotifier extends StateNotifier<PaymentsState> {
       );
       state = state.copyWith(
         status: PaymentsStatus.error,
-        errorMessage: 'Unable to retrieve payment records. Please verify your internet connection.',
+        errorMessage:
+            'Unable to retrieve payment records. Please verify your internet connection.',
       );
     }
   }
@@ -76,6 +84,33 @@ class StudentPaymentsNotifier extends StateNotifier<PaymentsState> {
 
   void setSearchQuery(String query) {
     state = state.copyWith(searchQuery: query);
+  }
+
+  Future<Map<String, dynamic>> createCheckoutOrder({
+    required String paymentRequestId,
+    required double amount,
+  }) async {
+    return _repository.createCheckoutOrder(
+      paymentRequestId: paymentRequestId,
+      amount: amount,
+    );
+  }
+
+  Future<Map<String, dynamic>> verifyCheckoutPayment({
+    required String orderId,
+    required String paymentId,
+    required String signature,
+    required String paymentRequestId,
+  }) async {
+    final result = await _repository.verifyCheckoutPayment(
+      orderId: orderId,
+      paymentId: paymentId,
+      signature: signature,
+      paymentRequestId: paymentRequestId,
+    );
+    // Refresh ledger upon successful verification
+    await loadPayments();
+    return result;
   }
 }
 
@@ -92,4 +127,11 @@ final studentPaymentDetailProvider =
         paymentId: paymentId,
         studentRecordId: student.studentRecordId,
       );
+    });
+
+/// Provider for retrieving a single fee payment request by ID
+final singleFeePaymentRequestProvider =
+    FutureProvider.family<FeePaymentRequest?, String>((ref, requestId) async {
+      final repo = ref.watch(paymentsRepositoryProvider);
+      return repo.getFeePaymentRequest(requestId);
     });

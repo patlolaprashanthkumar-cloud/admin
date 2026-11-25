@@ -4,28 +4,58 @@ import 'payment.dart';
 
 class EnrolledCourseFeeInfo {
   final String courseId;
+  final String? enrollmentId;
   final String title;
-  final double fee;
+  final double fee; // catalog course fee
+  final double agreedFee; // immutable enrollment agreed fee
+  final String feeCategory; // 'standard', 'universal_free', 'scholarship_waiver'
+  final String? waiverReason;
   final String categoryName;
   final String enrollmentStatus;
   final DateTime? enrolledAt;
 
   const EnrolledCourseFeeInfo({
     required this.courseId,
+    this.enrollmentId,
     required this.title,
     required this.fee,
+    double? agreedFee,
+    this.feeCategory = 'standard',
+    this.waiverReason,
     required this.categoryName,
     this.enrollmentStatus = 'active',
     this.enrolledAt,
-  });
+  }) : agreedFee = agreedFee ?? fee;
+
+  bool get isTuitionFree => feeCategory == 'universal_free' || feeCategory == 'scholarship_waiver' || agreedFee == 0.0;
+  bool get isScholarshipWaiver => feeCategory == 'scholarship_waiver';
 
   factory EnrolledCourseFeeInfo.fromJson(Map<String, dynamic> json) {
+    final cat = json['fee_category']?.toString() ?? 'standard';
+    final rawAgreed = json['agreed_fee'];
+    final catalogFee = (json['fee'] is num)
+        ? (json['fee'] as num).toDouble()
+        : double.tryParse(json['fee']?.toString() ?? '0') ?? 0.0;
+
+    double parsedAgreedFee;
+    if (rawAgreed != null) {
+      parsedAgreedFee = (rawAgreed is num)
+          ? rawAgreed.toDouble()
+          : double.tryParse(rawAgreed.toString()) ?? 0.0;
+    } else if (cat == 'universal_free' || cat == 'scholarship_waiver') {
+      parsedAgreedFee = 0.0;
+    } else {
+      parsedAgreedFee = catalogFee;
+    }
+
     return EnrolledCourseFeeInfo(
       courseId: json['course_id']?.toString() ?? json['id']?.toString() ?? '',
+      enrollmentId: json['enrollment_id']?.toString() ?? json['id']?.toString(),
       title: json['title']?.toString() ?? 'Course',
-      fee: (json['fee'] is num)
-          ? (json['fee'] as num).toDouble()
-          : double.tryParse(json['fee']?.toString() ?? '0') ?? 0.0,
+      fee: catalogFee,
+      agreedFee: parsedAgreedFee,
+      feeCategory: cat,
+      waiverReason: json['waiver_reason']?.toString(),
       categoryName: json['category_name']?.toString() ?? 'General',
       enrollmentStatus: json['status']?.toString() ?? 'active',
       enrolledAt: json['enrolled_at'] != null
@@ -44,7 +74,7 @@ class StudentFeeProfile {
   final String phone;
   final List<EnrolledCourseFeeInfo> enrolledCourses;
   final List<Payment> payments;
-  final double totalCourseFee;
+  final double totalCourseFee; // sum of agreed fees
   final double totalPaid;
   final double outstandingBalance;
   final double paymentCompletionPercentage;
@@ -91,8 +121,8 @@ class StudentFeeProfile {
     required List<EnrolledCourseFeeInfo> enrolledCourses,
     required List<Payment> payments,
   }) {
-    // 1. Total fee is sum of enrolled course fees
-    final totalFee = enrolledCourses.fold<double>(0.0, (sum, c) => sum + c.fee);
+    // 1. Total fee is sum of agreed fees for student's enrolled courses
+    final totalFee = enrolledCourses.fold<double>(0.0, (sum, c) => sum + c.agreedFee);
 
     // 2. Net verified paid amount accounting for partial and full refunds
     final netPaid = payments
@@ -119,16 +149,10 @@ class StudentFeeProfile {
       status = 'partially_refunded';
     } else if (netPaid >= totalFee && totalFee > 0) {
       status = 'paid';
-    } else if (netPaid > 0 && netPaid < totalFee) {
+    } else if (netPaid > 0) {
       status = 'partially_paid';
-    } else if (netPaid == 0) {
-      // Check if any enrollment has been active for more than 30 days without payment
-      final isOverdue = enrolledCourses.any((c) {
-        if (c.enrolledAt == null) return false;
-        final days = DateTime.now().difference(c.enrolledAt!).inDays;
-        return days > 30;
-      });
-      status = isOverdue ? 'overdue' : 'pending';
+    } else {
+      status = 'pending';
     }
 
     return StudentFeeProfile(

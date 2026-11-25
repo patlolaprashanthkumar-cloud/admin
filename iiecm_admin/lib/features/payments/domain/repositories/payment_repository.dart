@@ -1,8 +1,11 @@
+import '../models/fee_payment_request.dart';
 import '../models/payment.dart';
 import '../models/payment_filter.dart';
 import '../models/payment_summary.dart';
+import '../models/pending_refund_exception.dart';
 import '../models/razorpay_models.dart';
 import '../models/student_fee_profile.dart';
+import '../models/unmatched_gateway_capture.dart';
 
 abstract class PaymentRepository {
   /// Fetches payments filtered, searched, and sorted
@@ -63,4 +66,62 @@ abstract class PaymentRepository {
   Future<RazorpayVerificationResult> verifyRazorpayPayment(
     RazorpayVerificationRequest request,
   );
+
+  /// Fetches fee payment requests
+  Future<List<FeePaymentRequest>> fetchFeePaymentRequests({
+    String? studentId,
+    String? enrollmentId,
+  });
+
+  /// Creates a fee payment request via backend RPC
+  Future<Map<String, dynamic>> createFeePaymentRequest({
+    required String enrollmentId,
+    required double amountRequested,
+    required DateTime dueDate,
+    String amountMode = 'exact',
+    double? minFlexibleAmount,
+    String? notes,
+  });
+
+  /// Cancels an eligible fee payment request via backend RPC
+  Future<Map<String, dynamic>> cancelFeePaymentRequest({
+    required String requestId,
+    required String cancellationReason,
+  });
+
+  /// Records an authorized offline course fee payment via backend RPC
+  Future<Map<String, dynamic>> recordOfflineCourseFeePayment({
+    required String enrollmentId,
+    required double amount,
+    required String paymentMethod,
+    required String transactionRef,
+    String? paymentRequestId,
+    String? notes,
+  });
+
+  /// Fetches unmatched gateway captures from diagnostic view
+  Future<List<UnmatchedGatewayCapture>> fetchUnmatchedGatewayCaptures();
+
+  /// Fetches pending refund exceptions from diagnostic view
+  Future<List<PendingRefundException>> fetchPendingRefundExceptions();
+
+  /// Reconciles an unmatched gateway payment via backend RPC
+  Future<Map<String, dynamic>> reconcileUnmatchedGatewayPayment({
+    required String paymentId,
+    required String studentId,
+    String? enrollmentId,
+    required String evidenceTier,
+    required String evidenceReference,
+    String? evidenceDocumentUrl,
+    required String justification,
+  });
+
+  /// Corrects an enrollment agreed fee via Super Admin backend RPC
+  Future<Map<String, dynamic>> reconcileEnrollmentAgreedFee({
+    required String enrollmentId,
+    required double newFee,
+    required String newCategory,
+    String? waiverReason,
+    required String justification,
+  });
 }

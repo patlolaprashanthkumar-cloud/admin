@@ -6,10 +6,12 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../domain/models/fee_payment_request.dart';
 import '../providers/payments_provider.dart';
 import '../providers/payments_state.dart';
 import '../widgets/payment_card.dart';
 import '../widgets/payment_filter_chips.dart';
+import '../widgets/payment_request_checkout_sheet.dart';
 
 /// Student Fee Status & Receipts directory screen
 ///
@@ -165,7 +167,18 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
               _buildOverviewCard(paymentsState, isDark, theme),
               const SizedBox(height: AppConstants.spacingMd),
 
-              // 2. Search Field
+              // 2. Active Fee Demands / Payment Requests
+              if (paymentsState.payableFeeRequests.isNotEmpty) ...[
+                _buildPayableRequestsSection(
+                  context,
+                  paymentsState.payableFeeRequests,
+                  isDark,
+                  theme,
+                ),
+                const SizedBox(height: AppConstants.spacingMd),
+              ],
+
+              // 3. Search Field
               TextField(
                 controller: _searchController,
                 onChanged: (val) {
@@ -269,6 +282,167 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildPayableRequestsSection(
+    BuildContext context,
+    List<FeePaymentRequest> requests,
+    bool isDark,
+    ThemeData theme,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.notifications_active_rounded,
+              color: AppColors.terracotta,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Action Required: Fee Payment Requests',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 14.5,
+                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.terracotta.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '${requests.length}',
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.terracotta,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ...requests.map((req) => _buildRequestDemandCard(context, req, isDark, theme)),
+      ],
+    );
+  }
+
+  Widget _buildRequestDemandCard(
+    BuildContext context,
+    FeePaymentRequest req,
+    bool isDark,
+    ThemeData theme,
+  ) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(AppConstants.spacingMd),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkSurfaceElevated : AppColors.white,
+        borderRadius: BorderRadius.circular(AppConstants.radiusLg),
+        border: Border.all(
+          color: req.isOverdue
+              ? AppColors.terracotta.withValues(alpha: 0.5)
+              : AppColors.primaryNavy.withValues(alpha: 0.2),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  req.courseTitle ?? 'Tuition Fee Demand',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: AppColors.primaryNavy,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (req.isOverdue ? AppColors.terracotta : AppColors.primaryNavy)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  req.isOverdue ? 'OVERDUE' : (req.isFlexible ? 'FLEXIBLE' : 'DUE'),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: req.isOverdue ? AppColors.terracotta : AppColors.primaryNavy,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Balance Due: ₹${req.remainingAmount.toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                      color: req.isOverdue ? AppColors.terracotta : AppColors.primaryNavy,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Due by ${req.dueDate.day}/${req.dueDate.month}/${req.dueDate.year}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              FilledButton.icon(
+                onPressed: () => PaymentRequestCheckoutSheet.show(context, req),
+                icon: const Icon(Icons.payment, size: 15),
+                label: const Text('Pay Now'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primaryNavy,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+              ),
+            ],
+          ),
+          if (req.notes != null && req.notes!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Note: ${req.notes}',
+              style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic),
+            ),
+          ],
+        ],
       ),
     );
   }

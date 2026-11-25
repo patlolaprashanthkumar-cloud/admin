@@ -84,7 +84,11 @@ class NotificationCard extends StatelessWidget {
     if (actionUrl != null && actionUrl.isNotEmpty) {
       if (actionUrl.startsWith('/')) {
         context.push(actionUrl);
+        return;
       }
+    }
+    if (notification.type == NotificationType.payment) {
+      context.push('/payments');
     }
   }
 

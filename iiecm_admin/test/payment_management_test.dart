@@ -92,7 +92,7 @@ void main() {
     test(
       'Calculates fully paid status correctly when net paid equals total fee',
       () {
-        final courses = [
+        final courses = <EnrolledCourseFeeInfo>[
           const EnrolledCourseFeeInfo(
             courseId: 'c-1',
             title: 'Advanced Trauma Care',
@@ -135,7 +135,7 @@ void main() {
     test(
       'Calculates partially paid status and outstanding balance accurately',
       () {
-        final courses = [
+        final courses = <EnrolledCourseFeeInfo>[
           const EnrolledCourseFeeInfo(
             courseId: 'c-1',
             title: 'Emergency Medicine',
@@ -178,7 +178,7 @@ void main() {
     test(
       'Distinguishes pending and unverified payments from actual paid balance',
       () {
-        final courses = [
+        final courses = <EnrolledCourseFeeInfo>[
           const EnrolledCourseFeeInfo(
             courseId: 'c-1',
             title: 'Pediatric Emergencies',
@@ -220,7 +220,7 @@ void main() {
     );
 
     test('Refund deduction recalculates outstanding balance and identifies refunded status', () {
-      final courses = [
+      final courses = <EnrolledCourseFeeInfo>[
         const EnrolledCourseFeeInfo(
           courseId: 'c-1',
           title: 'Toxicology',
@@ -434,7 +434,7 @@ void main() {
     });
 
     test('StudentFeeProfile accurately restores balance when partial refund occurs', () {
-      final courses = [
+      final courses = <EnrolledCourseFeeInfo>[
         const EnrolledCourseFeeInfo(
           courseId: 'c-1',
           title: 'Fellowship',

@@ -5,11 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../dashboard/presentation/providers/dashboard_provider.dart';
 import '../../data/repositories/supabase_payment_repository.dart';
+import '../../domain/models/fee_payment_request.dart';
 import '../../domain/models/payment.dart';
 import '../../domain/models/payment_filter.dart';
 import '../../domain/models/payment_summary.dart';
+import '../../domain/models/pending_refund_exception.dart';
 import '../../domain/models/razorpay_models.dart';
 import '../../domain/models/student_fee_profile.dart';
+import '../../domain/models/unmatched_gateway_capture.dart';
 import '../../domain/repositories/payment_repository.dart';
 
 /// Central Payment Repository Provider
@@ -103,6 +106,36 @@ final studentsWithEnrollmentsProvider =
       return repo.fetchStudentsWithEnrollments();
     });
 
+/// Fee Payment Requests Provider for a Student or All
+final feePaymentRequestsProvider =
+    FutureProvider.family<List<FeePaymentRequest>, String?>((
+      ref,
+      studentId,
+    ) async {
+      final repo = ref.watch(paymentRepositoryProvider);
+      return repo.fetchFeePaymentRequests(studentId: studentId);
+    });
+
+final allFeePaymentRequestsProvider =
+    FutureProvider<List<FeePaymentRequest>>((ref) async {
+      final repo = ref.watch(paymentRepositoryProvider);
+      return repo.fetchFeePaymentRequests();
+    });
+
+/// Unmatched Gateway Captures Provider
+final unmatchedCapturesProvider =
+    FutureProvider<List<UnmatchedGatewayCapture>>((ref) async {
+      final repo = ref.watch(paymentRepositoryProvider);
+      return repo.fetchUnmatchedGatewayCaptures();
+    });
+
+/// Pending Refund Exceptions Provider
+final pendingRefundExceptionsProvider =
+    FutureProvider<List<PendingRefundException>>((ref) async {
+      final repo = ref.watch(paymentRepositoryProvider);
+      return repo.fetchPendingRefundExceptions();
+    });
+
 /// Payment Mutations & Controller
 class PaymentActionsState {
   final bool isLoading;
@@ -145,6 +178,9 @@ class PaymentActionsNotifier extends StateNotifier<PaymentActionsState> {
     _ref.invalidate(paymentSummaryProvider);
     _ref.invalidate(allStudentFeeProfilesProvider);
     _ref.invalidate(studentsWithEnrollmentsProvider);
+    _ref.invalidate(allFeePaymentRequestsProvider);
+    _ref.invalidate(unmatchedCapturesProvider);
+    _ref.invalidate(pendingRefundExceptionsProvider);
     _ref.invalidate(dashboardStatsProvider);
   }
 
@@ -356,6 +392,198 @@ class PaymentActionsNotifier extends StateNotifier<PaymentActionsState> {
       final errorMsg = e.toString().replaceFirst('Exception: ', '');
       state = state.copyWith(isLoading: false, errorMessage: errorMsg);
       return RazorpayVerificationResult.failure(error: errorMsg);
+    }
+  }
+
+  Future<bool> createFeePaymentRequest({
+    required String enrollmentId,
+    required double amountRequested,
+    required DateTime dueDate,
+    String amountMode = 'exact',
+    double? minFlexibleAmount,
+    String? notes,
+  }) async {
+    state = state.copyWith(isLoading: true, clearErrors: true);
+    try {
+      final repo = _ref.read(paymentRepositoryProvider);
+      await repo.createFeePaymentRequest(
+        enrollmentId: enrollmentId,
+        amountRequested: amountRequested,
+        dueDate: dueDate,
+        amountMode: amountMode,
+        minFlexibleAmount: minFlexibleAmount,
+        notes: notes,
+      );
+      _invalidateAll();
+      state = state.copyWith(
+        isLoading: false,
+        successMessage: 'Fee payment request issued successfully.',
+      );
+      return true;
+    } catch (e, stack) {
+      developer.log(
+        'createFeePaymentRequest error: $e',
+        name: 'PaymentActionsNotifier',
+        error: e,
+        stackTrace: stack,
+      );
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> cancelFeePaymentRequest({
+    required String requestId,
+    required String cancellationReason,
+  }) async {
+    state = state.copyWith(isLoading: true, clearErrors: true);
+    try {
+      final repo = _ref.read(paymentRepositoryProvider);
+      await repo.cancelFeePaymentRequest(
+        requestId: requestId,
+        cancellationReason: cancellationReason,
+      );
+      _invalidateAll();
+      state = state.copyWith(
+        isLoading: false,
+        successMessage: 'Fee payment request cancelled.',
+      );
+      return true;
+    } catch (e, stack) {
+      developer.log(
+        'cancelFeePaymentRequest error: $e',
+        name: 'PaymentActionsNotifier',
+        error: e,
+        stackTrace: stack,
+      );
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> recordOfflineCourseFeePayment({
+    required String enrollmentId,
+    required double amount,
+    required String paymentMethod,
+    required String transactionRef,
+    String? paymentRequestId,
+    String? notes,
+  }) async {
+    state = state.copyWith(isLoading: true, clearErrors: true);
+    try {
+      final repo = _ref.read(paymentRepositoryProvider);
+      await repo.recordOfflineCourseFeePayment(
+        enrollmentId: enrollmentId,
+        amount: amount,
+        paymentMethod: paymentMethod,
+        transactionRef: transactionRef,
+        paymentRequestId: paymentRequestId,
+        notes: notes,
+      );
+      _invalidateAll();
+      state = state.copyWith(
+        isLoading: false,
+        successMessage: 'Course fee payment recorded and ledger updated.',
+      );
+      return true;
+    } catch (e, stack) {
+      developer.log(
+        'recordOfflineCourseFeePayment error: $e',
+        name: 'PaymentActionsNotifier',
+        error: e,
+        stackTrace: stack,
+      );
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> reconcileUnmatchedGatewayPayment({
+    required String paymentId,
+    required String studentId,
+    String? enrollmentId,
+    required String evidenceTier,
+    required String evidenceReference,
+    String? evidenceDocumentUrl,
+    required String justification,
+  }) async {
+    state = state.copyWith(isLoading: true, clearErrors: true);
+    try {
+      final repo = _ref.read(paymentRepositoryProvider);
+      await repo.reconcileUnmatchedGatewayPayment(
+        paymentId: paymentId,
+        studentId: studentId,
+        enrollmentId: enrollmentId,
+        evidenceTier: evidenceTier,
+        evidenceReference: evidenceReference,
+        evidenceDocumentUrl: evidenceDocumentUrl,
+        justification: justification,
+      );
+      _invalidateAll();
+      state = state.copyWith(
+        isLoading: false,
+        successMessage: 'Unmatched gateway capture successfully reconciled.',
+      );
+      return true;
+    } catch (e, stack) {
+      developer.log(
+        'reconcileUnmatchedGatewayPayment error: $e',
+        name: 'PaymentActionsNotifier',
+        error: e,
+        stackTrace: stack,
+      );
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
+    }
+  }
+
+  Future<bool> reconcileEnrollmentAgreedFee({
+    required String enrollmentId,
+    required double newFee,
+    required String newCategory,
+    String? waiverReason,
+    required String justification,
+  }) async {
+    state = state.copyWith(isLoading: true, clearErrors: true);
+    try {
+      final repo = _ref.read(paymentRepositoryProvider);
+      await repo.reconcileEnrollmentAgreedFee(
+        enrollmentId: enrollmentId,
+        newFee: newFee,
+        newCategory: newCategory,
+        waiverReason: waiverReason,
+        justification: justification,
+      );
+      _invalidateAll();
+      state = state.copyWith(
+        isLoading: false,
+        successMessage: 'Enrollment fee snapshot reconciled successfully.',
+      );
+      return true;
+    } catch (e, stack) {
+      developer.log(
+        'reconcileEnrollmentAgreedFee error: $e',
+        name: 'PaymentActionsNotifier',
+        error: e,
+        stackTrace: stack,
+      );
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: e.toString().replaceFirst('Exception: ', ''),
+      );
+      return false;
     }
   }
 }

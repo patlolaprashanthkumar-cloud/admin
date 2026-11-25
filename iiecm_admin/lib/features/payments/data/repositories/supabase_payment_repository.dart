@@ -2,11 +2,14 @@ import 'dart:developer' as developer;
 import 'dart:math' as math;
 
 import '../../../../core/network/supabase_client.dart';
+import '../../domain/models/fee_payment_request.dart';
 import '../../domain/models/payment.dart';
 import '../../domain/models/payment_filter.dart';
 import '../../domain/models/payment_summary.dart';
+import '../../domain/models/pending_refund_exception.dart';
 import '../../domain/models/razorpay_models.dart';
 import '../../domain/models/student_fee_profile.dart';
+import '../../domain/models/unmatched_gateway_capture.dart';
 import '../../domain/repositories/payment_repository.dart';
 
 class SupabasePaymentRepository implements PaymentRepository {
@@ -84,29 +87,14 @@ class SupabasePaymentRepository implements PaymentRepository {
         error: e,
         stackTrace: stack,
       );
-      // Fallback query without relation if students join fails
-      try {
-        final List<dynamic> fallbackRows = await client
-            .from('payments')
-            .select('*')
-            .order('payment_date', ascending: false);
-        return fallbackRows
-            .map((r) => Payment.fromJson(r as Map<String, dynamic>))
-            .toList();
-      } catch (fallbackError) {
-        developer.log('Fallback payments fetch failed: $fallbackError');
-        return [];
-      }
+      return [];
     }
   }
 
   @override
   Future<PaymentSummary> fetchPaymentSummary({PaymentFilter? filter}) async {
     try {
-      // 1. Fetch filtered payments for collections/revenue
       final payments = await fetchPayments(filter: filter);
-
-      // 2. Fetch all student fee profiles to compute institutional outstanding balances
       final feeProfiles = await fetchAllStudentFeeProfiles();
 
       double totalFeesCollected = 0.0;
@@ -114,39 +102,34 @@ class SupabasePaymentRepository implements PaymentRepository {
       int pendingPaymentsCount = 0;
       double pendingPaymentsAmount = 0.0;
       double refundTotal = 0.0;
+      double currentMonthRevenue = 0.0;
+
       final Map<String, double> dailyCollections = {};
       final Map<String, double> monthlyCollections = {};
       final Map<String, double> courseWiseCollections = {};
       final Map<String, double> methodBreakdown = {};
-      final Map<String, int> statusBreakdown = {
-        'verified': 0,
-        'pending': 0,
-        'rejected': 0,
-        'failed': 0,
-        'refunded': 0,
-      };
+      final Map<String, int> statusBreakdown = {};
 
       final now = DateTime.now();
-      double currentMonthRevenue = 0.0;
 
       for (final p in payments) {
-        final st = p.status.toLowerCase();
-        statusBreakdown[st] = (statusBreakdown[st] ?? 0) + 1;
+        final statusKey = p.status.toLowerCase();
+        statusBreakdown[statusKey] = (statusBreakdown[statusKey] ?? 0) + 1;
 
         if (p.isVerified) {
           totalFeesCollected += p.amount;
           totalPaymentsReceived += 1;
 
-          // Daily key: YYYY-MM-DD
-          final dayKey = p.paymentDate.toIso8601String().substring(0, 10);
-          dailyCollections[dayKey] =
-              (dailyCollections[dayKey] ?? 0.0) + p.amount;
+          // Daily tracking
+          final dKey =
+              '${p.paymentDate.year}-${p.paymentDate.month.toString().padLeft(2, '0')}-${p.paymentDate.day.toString().padLeft(2, '0')}';
+          dailyCollections[dKey] = (dailyCollections[dKey] ?? 0.0) + p.amount;
 
-          // Monthly key: YYYY-MM
-          final monthKey = p.paymentDate.toIso8601String().substring(0, 7);
-          monthlyCollections[monthKey] =
-              (monthlyCollections[monthKey] ?? 0.0) + p.amount;
+          // Monthly tracking
+          final mKey = '${p.paymentDate.year}-${p.paymentDate.month.toString().padLeft(2, '0')}';
+          monthlyCollections[mKey] = (monthlyCollections[mKey] ?? 0.0) + p.amount;
 
+          // Current month
           if (p.paymentDate.year == now.year &&
               p.paymentDate.month == now.month) {
             currentMonthRevenue += p.amount;
@@ -229,18 +212,22 @@ class SupabasePaymentRepository implements PaymentRepository {
 
       if (studentRow == null) return null;
 
-      // 2. Fetch enrolled courses with course details
+      // 2. Fetch enrolled courses with immutable agreed_fee and fee_category
       final List<dynamic> enrollments = await client
           .from('course_enrollments')
-          .select('status, enrolled_at, courses(id, title, fee, category_name)')
+          .select('id, status, enrolled_at, agreed_fee, fee_category, waiver_reason, courses(id, title, fee, category_name)')
           .eq('student_id', studentId);
 
       final List<EnrolledCourseFeeInfo> courses = [];
       for (final e in enrollments) {
         if (e['courses'] != null && e['courses'] is Map) {
           final cMap = Map<String, dynamic>.from(e['courses'] as Map);
+          cMap['enrollment_id'] = e['id'];
           cMap['status'] = e['status'];
           cMap['enrolled_at'] = e['enrolled_at'];
+          cMap['agreed_fee'] = e['agreed_fee'];
+          cMap['fee_category'] = e['fee_category'];
+          cMap['waiver_reason'] = e['waiver_reason'];
           courses.add(EnrolledCourseFeeInfo.fromJson(cMap));
         }
       }
@@ -259,7 +246,7 @@ class SupabasePaymentRepository implements PaymentRepository {
       return StudentFeeProfile.calculate(
         studentId: studentRow['id']?.toString() ?? '',
         studentCode: studentRow['student_id']?.toString() ?? 'N/A',
-        studentName: studentRow['full_name']?.toString() ?? '',
+        studentName: studentRow['full_name']?.toString() ?? 'Student',
         email: studentRow['email']?.toString() ?? '',
         phone: studentRow['phone']?.toString() ?? '',
         enrolledCourses: courses,
@@ -267,7 +254,7 @@ class SupabasePaymentRepository implements PaymentRepository {
       );
     } catch (e, stack) {
       developer.log(
-        'Error fetching student fee profile: $e',
+        'Error fetching student fee profile for $studentId: $e',
         name: 'SupabasePaymentRepository',
         error: e,
         stackTrace: stack,
@@ -281,17 +268,17 @@ class SupabasePaymentRepository implements PaymentRepository {
     final client = AppSupabase.client;
 
     try {
-      // 1. Fetch all students
+      // 1. Fetch all active students
       final List<dynamic> studentRows = await client
           .from('students')
           .select('id, student_id, full_name, email, phone')
           .order('full_name');
 
-      // 2. Fetch all course enrollments with course fee info
+      // 2. Fetch all course enrollments with immutable agreed_fee
       final List<dynamic> allEnrollments = await client
           .from('course_enrollments')
           .select(
-            'student_id, status, enrolled_at, courses(id, title, fee, category_name)',
+            'id, student_id, status, enrolled_at, agreed_fee, fee_category, waiver_reason, courses(id, title, fee, category_name)',
           );
 
       final Map<String, List<EnrolledCourseFeeInfo>> studentCourses = {};
@@ -299,8 +286,12 @@ class SupabasePaymentRepository implements PaymentRepository {
         final sId = e['student_id']?.toString() ?? '';
         if (e['courses'] != null && e['courses'] is Map) {
           final cMap = Map<String, dynamic>.from(e['courses'] as Map);
+          cMap['enrollment_id'] = e['id'];
           cMap['status'] = e['status'];
           cMap['enrolled_at'] = e['enrolled_at'];
+          cMap['agreed_fee'] = e['agreed_fee'];
+          cMap['fee_category'] = e['fee_category'];
+          cMap['waiver_reason'] = e['waiver_reason'];
           studentCourses
               .putIfAbsent(sId, () => [])
               .add(EnrolledCourseFeeInfo.fromJson(cMap));
@@ -336,7 +327,7 @@ class SupabasePaymentRepository implements PaymentRepository {
       }).toList();
     } catch (e, stack) {
       developer.log(
-        'Error fetching all student fee profiles: $e',
+        'Error fetching all fee profiles: $e',
         name: 'SupabasePaymentRepository',
         error: e,
         stackTrace: stack,
@@ -349,13 +340,13 @@ class SupabasePaymentRepository implements PaymentRepository {
   Future<bool> checkTransactionRefExists(String transactionRef) async {
     final client = AppSupabase.client;
     try {
-      final res = await client
+      final rows = await client
           .from('payments')
           .select('id')
           .eq('transaction_ref', transactionRef.trim())
-          .maybeSingle();
-      return res != null;
-    } catch (_) {
+          .limit(1);
+      return rows.isNotEmpty;
+    } catch (e) {
       return false;
     }
   }
@@ -379,98 +370,77 @@ class SupabasePaymentRepository implements PaymentRepository {
   }) async {
     final client = AppSupabase.client;
 
-    // 1. Guard against duplicate reference ID
-    final exists = await checkTransactionRefExists(transactionRef);
-    if (exists) {
-      throw Exception(
-        'Transaction reference "$transactionRef" already exists. Duplicate transactions are prevented.',
-      );
-    }
-
-    // 2. Validate amount
-    if (amount <= 0) {
-      throw Exception('Payment amount must be greater than zero.');
-    }
-
-    // 3. Assemble payload
-    final Map<String, dynamic> payload = Map<String, dynamic>.from(
-      rawProviderPayload ?? {},
-    );
-    if (studentCode != null && studentCode.isNotEmpty) {
-      payload['student_code'] = studentCode;
-    }
-    // Deterministic institutional receipt number
-    payload['receipt_number'] =
-        'IIECM-REC-${DateTime.now().year}-${transactionRef.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')}';
-    if (verifiedBy != null) {
-      payload['recorded_by'] = verifiedBy;
-    }
-
-    final insertData = {
-      'transaction_ref': transactionRef.trim(),
+    final amountPaise = (amount * 100).round();
+    final Map<String, dynamic> insertData = {
       'student_id': studentId,
-      'student_name': studentName.trim(),
-      if (courseId != null && courseId.isNotEmpty) 'course_id': courseId,
-      if (courseName != null && courseName.isNotEmpty)
-        'course_name': courseName.trim(),
-      if (subscriptionPlan != null && subscriptionPlan.isNotEmpty)
-        'subscription_plan': subscriptionPlan,
+      'student_name': studentName,
+      'course_id': courseId,
+      'course_name': courseName,
+      'subscription_plan': subscriptionPlan,
       'amount': amount,
       'currency': 'INR',
       'payment_method': paymentMethod.toLowerCase(),
       'status': status.toLowerCase(),
       'payment_date': paymentDate.toIso8601String(),
-      'refund_status': 'none',
-      if (verifiedBy != null && verifiedBy.isNotEmpty)
-        'verified_by': verifiedBy,
-      if (notes != null && notes.isNotEmpty) 'notes': notes.trim(),
-      'raw_provider_payload': payload,
+      'transaction_ref': transactionRef.trim(),
+      'notes': notes,
+      'verified_by': verifiedBy,
+      'retained_tuition_amount': amount,
+      'excess_unrefunded_amount': 0.00,
+      'retained_tuition_paise': amountPaise,
+      'excess_unrefunded_paise': 0,
+      'raw_provider_payload': rawProviderPayload ??
+          {
+            'receipt_number': 'REC-${transactionRef.trim()}',
+            'recorded_offline': true,
+          },
+      'created_at': DateTime.now().toIso8601String(),
+      'updated_at': DateTime.now().toIso8601String(),
     };
 
     final Map<String, dynamic> row = await client
         .from('payments')
         .insert(insertData)
-        .select()
+        .select('*, students(student_id)')
         .single();
 
     return Payment.fromJson(row);
   }
 
   @override
-  Future<Payment> verifyPayment(
-    String paymentId, {
-    required String verifiedBy,
-  }) async {
+  Future<Payment> verifyPayment(String paymentId, {required String verifiedBy}) async {
     final client = AppSupabase.client;
+
     final Map<String, dynamic> row = await client
         .from('payments')
         .update({
           'status': 'verified',
           'verified_by': verifiedBy,
+          'rejection_reason': null,
           'updated_at': DateTime.now().toIso8601String(),
         })
         .eq('id', paymentId)
-        .select()
+        .select('*, students(student_id)')
         .single();
+
     return Payment.fromJson(row);
   }
 
   @override
-  Future<Payment> rejectPayment(
-    String paymentId, {
-    required String reason,
-  }) async {
+  Future<Payment> rejectPayment(String paymentId, {required String reason}) async {
     final client = AppSupabase.client;
+
     final Map<String, dynamic> row = await client
         .from('payments')
         .update({
           'status': 'rejected',
-          'rejection_reason': reason.trim(),
+          'rejection_reason': reason,
           'updated_at': DateTime.now().toIso8601String(),
         })
         .eq('id', paymentId)
-        .select()
+        .select('*, students(student_id)')
         .single();
+
     return Payment.fromJson(row);
   }
 
@@ -482,27 +452,21 @@ class SupabasePaymentRepository implements PaymentRepository {
   }) async {
     final client = AppSupabase.client;
 
-    // Fetch existing payment
-    final current = await client
+    final paymentRow = await client
         .from('payments')
         .select('*')
         .eq('id', paymentId)
         .single();
 
-    final currentPayment = Payment.fromJson(current);
+    final currentPayment = Payment.fromJson(paymentRow);
     final currentPayload = Map<String, dynamic>.from(
       currentPayment.rawProviderPayload ?? {},
     );
 
-    final refundAudit = {
-      'refunded_at': DateTime.now().toIso8601String(),
-      'refund_amount': amount,
-      'refund_reason': reason,
-      'original_amount': currentPayment.amount,
-    };
-    currentPayload['refund_audit'] = refundAudit;
+    final currentRefunds = currentPayment.refundedAmount;
+    final newTotalRefunded = currentRefunds + amount;
+    currentPayload['total_refunded_amount'] = newTotalRefunded;
 
-    // Check if full refund or partial
     final isFullRefund = amount >= currentPayment.amount;
 
     final Map<String, dynamic> row = await client
@@ -536,57 +500,52 @@ class SupabasePaymentRepository implements PaymentRepository {
 
       final List<dynamic> enrollments = await client
           .from('course_enrollments')
-          .select('student_id, courses(id, title, fee, category_name)');
+          .select('id, student_id, agreed_fee, fee_category, waiver_reason, courses(id, title, fee, category_name)');
 
       final Map<String, List<Map<String, dynamic>>> enrolledMap = {};
       for (final e in enrollments) {
         final sId = e['student_id']?.toString() ?? '';
         if (e['courses'] != null && e['courses'] is Map) {
+          final cMap = Map<String, dynamic>.from(e['courses'] as Map);
+          cMap['enrollment_id'] = e['id'];
+          cMap['agreed_fee'] = e['agreed_fee'];
+          cMap['fee_category'] = e['fee_category'];
+          cMap['waiver_reason'] = e['waiver_reason'];
           enrolledMap
               .putIfAbsent(sId, () => [])
-              .add(Map<String, dynamic>.from(e['courses'] as Map));
+              .add(cMap);
         }
       }
 
-      // Also get all verified payments to calculate current balances
       final List<dynamic> payments = await client
           .from('payments')
-          .select(
-            'student_id, course_id, amount, status, refund_status, raw_provider_payload',
-          );
+          .select('student_id, course_id, amount, status, refund_status, raw_provider_payload');
 
       final Map<String, double> studentTotalPaid = {};
       final Map<String, Map<String, double>> studentCoursePaid = {};
 
       for (final p in payments) {
-        if (p['status']?.toString().toLowerCase() == 'verified') {
+        if (p['status'] == 'verified') {
           final sId = p['student_id']?.toString() ?? '';
-          final cId = p['course_id']?.toString();
-          final amt = (p['amount'] is num)
-              ? (p['amount'] as num).toDouble()
-              : double.tryParse(p['amount']?.toString() ?? '0') ?? 0.0;
+          final cId = p['course_id']?.toString() ?? '';
+          final amt = (p['amount'] as num?)?.toDouble() ?? 0.0;
 
-          // Authoritative refund deduction
-          double refundedAmt = 0.0;
-          final refStatus = p['refund_status']?.toString().toLowerCase();
-          if (refStatus == 'completed') {
+          double refunded = 0.0;
+          if (p['refund_status'] == 'completed' || p['status'] == 'refunded') {
             final payload = p['raw_provider_payload'];
             if (payload is Map && payload['total_refunded_amount'] != null) {
-              final rVal = payload['total_refunded_amount'];
-              refundedAmt = (rVal is num)
-                  ? rVal.toDouble()
-                  : (double.tryParse(rVal.toString()) ?? 0.0);
+              refunded = (payload['total_refunded_amount'] as num).toDouble();
             } else {
-              refundedAmt = amt;
+              refunded = amt;
             }
           }
-          final netAmt = math.max(0.0, amt - refundedAmt);
+          final net = math.max(0.0, amt - refunded);
 
-          studentTotalPaid[sId] = (studentTotalPaid[sId] ?? 0.0) + netAmt;
-          if (cId != null && cId.isNotEmpty) {
+          studentTotalPaid[sId] = (studentTotalPaid[sId] ?? 0.0) + net;
+          if (cId.isNotEmpty) {
             studentCoursePaid.putIfAbsent(sId, () => {});
             studentCoursePaid[sId]![cId] =
-                (studentCoursePaid[sId]![cId] ?? 0.0) + netAmt;
+                (studentCoursePaid[sId]![cId] ?? 0.0) + net;
           }
         }
       }
@@ -594,47 +553,49 @@ class SupabasePaymentRepository implements PaymentRepository {
       return students.map((s) {
         final sId = s['id']?.toString() ?? '';
         final courses = enrolledMap[sId] ?? [];
+        final totalPaid = studentTotalPaid[sId] ?? 0.0;
 
-        final courseDetails = courses.map((c) {
+        final coursesWithBalances = courses.map((c) {
           final cId = c['id']?.toString() ?? '';
-          final fee = (c['fee'] is num)
-              ? (c['fee'] as num).toDouble()
-              : double.tryParse(c['fee']?.toString() ?? '0') ?? 0.0;
-          final paidForCourse = studentCoursePaid[sId]?[cId] ?? 0.0;
-          final balance = math.max(0.0, fee - paidForCourse);
-
-          return <String, dynamic>{
-            'id': cId,
-            'title': c['title']?.toString() ?? 'Course',
-            'fee': fee,
-            'paid': paidForCourse,
-            'balance': balance,
-            'category_name': c['category_name']?.toString() ?? 'General',
+          final agreed = c['agreed_fee'] != null
+              ? (c['agreed_fee'] as num).toDouble()
+              : (c['fee'] as num?)?.toDouble() ?? 0.0;
+          final cPaid = studentCoursePaid[sId]?[cId] ?? 0.0;
+          final cBalance = math.max(0.0, agreed - cPaid);
+          return {
+            ...c,
+            'agreed_fee': agreed,
+            'fee': agreed,
+            'paid': cPaid,
+            'paid_amount': cPaid,
+            'balance': cBalance,
+            'outstanding_balance': cBalance,
           };
         }).toList();
 
-        final totalFee = courseDetails.fold<double>(
+        final totalFees = coursesWithBalances.fold<double>(
           0.0,
-          (sum, c) => sum + (c['fee'] as double),
+          (sum, c) => sum + (c['agreed_fee'] as double),
         );
-        final totalPaid = studentTotalPaid[sId] ?? 0.0;
-        final outstandingBalance = math.max(0.0, totalFee - totalPaid);
+        final totalBalance = math.max(0.0, totalFees - totalPaid);
 
-        return <String, dynamic>{
+        return {
           'id': sId,
-          'student_id': s['student_id']?.toString() ?? 'N/A',
+          'student_id': s['student_id']?.toString() ?? '',
           'full_name': s['full_name']?.toString() ?? '',
           'email': s['email']?.toString() ?? '',
           'phone': s['phone']?.toString() ?? '',
-          'courses': courseDetails,
-          'total_fee': totalFee,
+          'courses': coursesWithBalances,
+          'total_fee': totalFees,
+          'total_fees': totalFees,
           'total_paid': totalPaid,
-          'outstanding_balance': outstandingBalance,
+          'balance': totalBalance,
+          'outstanding_balance': totalBalance,
         };
       }).toList();
     } catch (e, stack) {
       developer.log(
-        'Error fetching students with enrollments: $e',
+        'fetchStudentsWithEnrollments error: $e',
         name: 'SupabasePaymentRepository',
         error: e,
         stackTrace: stack,
@@ -727,5 +688,158 @@ class SupabasePaymentRepository implements PaymentRepository {
       );
       return RazorpayVerificationResult.failure(error: e.toString());
     }
+  }
+
+  @override
+  Future<List<FeePaymentRequest>> fetchFeePaymentRequests({
+    String? studentId,
+    String? enrollmentId,
+  }) async {
+    final client = AppSupabase.client;
+    try {
+      var query = client.from('fee_payment_requests').select(
+        '*, students(full_name, student_id), course_enrollments(courses(title))',
+      );
+      if (studentId != null) query = query.eq('student_id', studentId);
+      if (enrollmentId != null) query = query.eq('enrollment_id', enrollmentId);
+
+      final List<dynamic> rows = await query.order('created_at', ascending: false);
+      return rows
+          .map((r) => FeePaymentRequest.fromJson(r as Map<String, dynamic>))
+          .toList();
+    } catch (e, stack) {
+      developer.log(
+        'fetchFeePaymentRequests error: $e',
+        name: 'SupabasePaymentRepository',
+        error: e,
+        stackTrace: stack,
+      );
+      return [];
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> createFeePaymentRequest({
+    required String enrollmentId,
+    required double amountRequested,
+    required DateTime dueDate,
+    String amountMode = 'exact',
+    double? minFlexibleAmount,
+    String? notes,
+  }) async {
+    final client = AppSupabase.client;
+    final res = await client.rpc('create_fee_payment_request', params: {
+      'p_enrollment_id': enrollmentId,
+      'p_amount_requested': amountRequested,
+      'p_due_date': dueDate.toIso8601String(),
+      'p_amount_mode': amountMode,
+      'p_min_flexible_amount': minFlexibleAmount,
+      'p_notes': notes,
+    });
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  @override
+  Future<Map<String, dynamic>> cancelFeePaymentRequest({
+    required String requestId,
+    required String cancellationReason,
+  }) async {
+    final client = AppSupabase.client;
+    final res = await client.rpc('cancel_fee_payment_request', params: {
+      'p_request_id': requestId,
+      'p_cancellation_reason': cancellationReason,
+    });
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  @override
+  Future<Map<String, dynamic>> recordOfflineCourseFeePayment({
+    required String enrollmentId,
+    required double amount,
+    required String paymentMethod,
+    required String transactionRef,
+    String? paymentRequestId,
+    String? notes,
+  }) async {
+    final client = AppSupabase.client;
+    final res = await client.rpc('record_offline_course_fee_payment', params: {
+      'p_enrollment_id': enrollmentId,
+      'p_amount': amount,
+      'p_payment_method': paymentMethod.toLowerCase(),
+      'p_transaction_ref': transactionRef.trim(),
+      'p_payment_request_id': paymentRequestId,
+      'p_notes': notes,
+    });
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  @override
+  Future<List<UnmatchedGatewayCapture>> fetchUnmatchedGatewayCaptures() async {
+    final client = AppSupabase.client;
+    try {
+      final List<dynamic> rows =
+          await client.from('vw_unmatched_gateway_captures').select('*');
+      return rows
+          .map((r) => UnmatchedGatewayCapture.fromJson(r as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      return [];
+    }
+  }
+
+  @override
+  Future<List<PendingRefundException>> fetchPendingRefundExceptions() async {
+    final client = AppSupabase.client;
+    try {
+      final List<dynamic> rows =
+          await client.from('vw_pending_refund_exceptions').select('*');
+      return rows
+          .map((r) => PendingRefundException.fromJson(r as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      return [];
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> reconcileUnmatchedGatewayPayment({
+    required String paymentId,
+    required String studentId,
+    String? enrollmentId,
+    required String evidenceTier,
+    required String evidenceReference,
+    String? evidenceDocumentUrl,
+    required String justification,
+  }) async {
+    final client = AppSupabase.client;
+    final res = await client.rpc('reconcile_unmatched_gateway_payment', params: {
+      'p_payment_id': paymentId,
+      'p_student_id': studentId,
+      'p_enrollment_id': enrollmentId,
+      'p_evidence_tier': evidenceTier,
+      'p_evidence_reference': evidenceReference,
+      'p_evidence_document_url': evidenceDocumentUrl,
+      'p_justification': justification,
+    });
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  @override
+  Future<Map<String, dynamic>> reconcileEnrollmentAgreedFee({
+    required String enrollmentId,
+    required double newFee,
+    required String newCategory,
+    String? waiverReason,
+    required String justification,
+  }) async {
+    final client = AppSupabase.client;
+    final res = await client.rpc('reconcile_enrollment_agreed_fee', params: {
+      'p_enrollment_id': enrollmentId,
+      'p_new_fee': newFee,
+      'p_new_category': newCategory,
+      'p_waiver_reason': waiverReason,
+      'p_justification': justification,
+    });
+    return Map<String, dynamic>.from(res as Map);
   }
 }

@@ -1,3 +1,4 @@
+import '../../domain/models/fee_payment_request.dart';
 import '../../domain/models/student_payment.dart';
 
 enum PaymentsStatus { initial, loading, loaded, error }
@@ -28,6 +29,7 @@ enum PaymentFilterType {
 class PaymentsState {
   final PaymentsStatus status;
   final List<StudentPayment> payments;
+  final List<FeePaymentRequest> feeRequests;
   final PaymentFilterType filter;
   final String searchQuery;
   final String? errorMessage;
@@ -35,6 +37,7 @@ class PaymentsState {
   const PaymentsState({
     this.status = PaymentsStatus.initial,
     this.payments = const [],
+    this.feeRequests = const [],
     this.filter = PaymentFilterType.all,
     this.searchQuery = '',
     this.errorMessage,
@@ -43,6 +46,14 @@ class PaymentsState {
   bool get isLoading => status == PaymentsStatus.loading;
   bool get hasError => status == PaymentsStatus.error;
   bool get isLoaded => status == PaymentsStatus.loaded;
+
+  List<FeePaymentRequest> get payableFeeRequests =>
+      feeRequests.where((r) => r.isPayable).toList();
+
+  double get totalPayableDemands => payableFeeRequests.fold<double>(
+        0.0,
+        (acc, r) => acc + r.remainingAmount,
+      );
 
   /// Returns payments filtered by the selected tab and search query
   List<StudentPayment> get filteredPayments {
@@ -100,6 +111,7 @@ class PaymentsState {
   PaymentsState copyWith({
     PaymentsStatus? status,
     List<StudentPayment>? payments,
+    List<FeePaymentRequest>? feeRequests,
     PaymentFilterType? filter,
     String? searchQuery,
     String? errorMessage,
@@ -107,6 +119,7 @@ class PaymentsState {
     return PaymentsState(
       status: status ?? this.status,
       payments: payments ?? this.payments,
+      feeRequests: feeRequests ?? this.feeRequests,
       filter: filter ?? this.filter,
       searchQuery: searchQuery ?? this.searchQuery,
       errorMessage: errorMessage,

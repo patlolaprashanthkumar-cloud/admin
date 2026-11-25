@@ -1,6 +1,6 @@
 // Supabase Edge Function: create-razorpay-order
-// Description: Authenticates admin, validates authoritative fee balances, creates official Razorpay Order,
-// and records a pending payment transaction.
+// Description: Authenticates caller (Student or Admin), acquires checkout reservation with 15-minute TTL,
+// creates official Razorpay Order, and binds order to the reservation.
 
 import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.38.4';
@@ -11,7 +11,8 @@ const corsHeaders = {
 };
 
 interface CreateOrderPayload {
-  studentId: string;
+  paymentRequestId?: string;
+  studentId?: string;
   courseId?: string;
   amount: number;
   notes?: string;
@@ -25,6 +26,7 @@ serve(async (req: Request) => {
   try {
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY') || serviceRoleKey;
     const razorpayKeyId = Deno.env.get('RAZORPAY_KEY_ID');
     const razorpayKeySecret = Deno.env.get('RAZORPAY_KEY_SECRET');
 
@@ -55,6 +57,9 @@ serve(async (req: Request) => {
     }
 
     const token = authHeader.replace(/^Bearer\s+/i, '');
+    const client = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    });
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const { data: { user }, error: authError } = await adminClient.auth.getUser(token);
 
@@ -65,265 +70,164 @@ serve(async (req: Request) => {
       );
     }
 
-    // 2. Verify admin / super_admin role
-    const { data: profile, error: profileError } = await adminClient
-      .from('profiles')
-      .select('role, full_name, email')
-      .eq('id', user.id)
-      .single();
-
-    if (profileError || !profile || !['admin', 'super_admin'].includes(profile.role)) {
-      return new Response(
-        JSON.stringify({ error: 'Forbidden: Admin privileges required to initiate gateway orders' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // 3. Parse and validate input payload
+    // 2. Parse payload
     const payload: CreateOrderPayload = await req.json();
-    const { studentId, courseId, amount, notes } = payload;
+    const { paymentRequestId, studentId, courseId, amount, notes } = payload;
 
-    if (!studentId || typeof studentId !== 'string') {
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
       return new Response(
-        JSON.stringify({ error: 'studentId is required and must be a valid ID' }),
+        JSON.stringify({ error: 'Amount must be a positive finite numeric value' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    // Amount must be finite, strictly positive, and valid to at most 2 decimal places
-    if (
-      typeof amount !== 'number' ||
-      !Number.isFinite(amount) ||
-      amount <= 0 ||
-      Math.abs(Math.round(amount * 100) - amount * 100) > 1e-6
-    ) {
+    // Amount must have at most 2 decimal places
+    if (Math.abs(Math.round(amount * 100) - amount * 100) > 1e-6) {
+      return new Response(
+        JSON.stringify({ error: 'Amount cannot have more than two decimal places' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // =========================================================================
+    // CASE A: Course Fee Payment Request Checkout (Primary Workflow)
+    // =========================================================================
+    if (paymentRequestId) {
+      // Execute atomic reservation RPC as the authenticated user (enforces RLS and ownership)
+      const { data: reservation, error: rpcError } = await client.rpc(
+        'create_course_fee_checkout_reservation',
+        {
+          p_request_id: paymentRequestId,
+          p_amount: amount,
+        }
+      );
+
+      if (rpcError || !reservation) {
+        console.error('Reservation RPC failed:', rpcError);
+        return new Response(
+          JSON.stringify({ error: rpcError?.message || 'Failed to create checkout reservation' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const receiptRef: string = reservation.receipt_reference;
+      const amountPaise: number = reservation.amount_paise;
+      const basicAuth = btoa(`${razorpayKeyId}:${razorpayKeySecret}`);
+
+      // Call Razorpay API to create official order
+      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Basic ${basicAuth}`,
+        },
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: 'INR',
+          receipt: receiptRef,
+          notes: {
+            reservation_id: reservation.reservation_id,
+            payment_request_id: reservation.payment_request_id,
+            enrollment_id: reservation.enrollment_id,
+            student_id: reservation.student_id,
+            student_code: reservation.student_code,
+            student_name: reservation.student_name,
+            notes: notes || '',
+          },
+        }),
+      });
+
+      if (!rzpRes.ok) {
+        const errText = await rzpRes.text();
+        console.error('Razorpay Order Creation Failed:', rzpRes.status, errText);
+        // Release reservation if gateway creation failed
+        await adminClient
+          .from('fee_payment_reservations')
+          .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+          .eq('id', reservation.reservation_id);
+
+        return new Response(
+          JSON.stringify({ error: 'Payment gateway rejected order creation. Please retry.', details: errText }),
+          { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const rzpOrder = await rzpRes.json();
+
+      // Bind official Razorpay order ID to the reservation
+      await adminClient
+        .from('fee_payment_reservations')
+        .update({
+          razorpay_order_id: rzpOrder.id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', reservation.reservation_id);
+
       return new Response(
         JSON.stringify({
-          error: 'Amount must be a positive finite numeric value with at most two decimal places (e.g. 5000 or 5000.50)',
+          success: true,
+          orderId: rzpOrder.id,
+          amount: reservation.amount,
+          amountPaise: reservation.amount_paise,
+          currency: 'INR',
+          receiptReference: receiptRef,
+          reservationId: reservation.reservation_id,
+          paymentRequestId: reservation.payment_request_id,
+          keyId: razorpayKeyId,
+          studentName: reservation.student_name,
+          studentCode: reservation.student_code,
+          expiresAt: reservation.expires_at,
         }),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // =========================================================================
+    // CASE B: Legacy Student Direct Course Fee Checkout
+    // =========================================================================
+    if (!studentId) {
+      return new Response(
+        JSON.stringify({ error: 'Either paymentRequestId or studentId is required' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    // 4. Validate Student existence
+    // Verify student exists
     const { data: student, error: studentError } = await adminClient
       .from('students')
-      .select('id, full_name, student_id, email, phone')
+      .select('id, full_name, student_id, profile_id')
       .eq('id', studentId)
       .single();
 
     if (studentError || !student) {
       return new Response(
-        JSON.stringify({ error: 'Student not found in institutional records' }),
+        JSON.stringify({ error: 'Student not found' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    // 5. Authoritative Fee Balance & Enrollment Validation
-    let courseData: { id: string; title: string; fee: number } | null = null;
-    let expectedMaxBalance = 0;
+    // Authorization: User must be Admin or the Student themselves
+    const { data: profile } = await adminClient
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single();
 
-    // Helper: calculate net paid amount considering partial and full refunds
-    const calculateNetPaid = (p: any): number => {
-      if (p.status !== 'verified') return 0;
-      const amt = Number(p.amount) || 0;
-      if (p.status === 'refunded' || p.refund_status === 'completed') {
-        const refunded = Number(p.raw_provider_payload?.total_refunded_amount || amt);
-        return Math.max(0, amt - refunded);
-      }
-      return amt;
-    };
+    const isAdmin = profile && ['admin', 'super_admin'].includes(profile.role);
+    const isOwner = student.profile_id === user.id;
 
-    // Calculate total student institutional fees across all enrolled courses
-    const { data: allEnrollments } = await adminClient
-      .from('course_enrollments')
-      .select('course_id, courses(id, fee)')
-      .eq('student_id', studentId);
-
-    const totalInstitutionalFees = (allEnrollments || []).reduce((acc: number, e: any) => {
-      const fee = Number(e.courses?.fee) || 0;
-      return acc + fee;
-    }, 0);
-
-    const { data: allStudentPayments } = await adminClient
-      .from('payments')
-      .select('amount, status, refund_status, raw_provider_payload')
-      .eq('student_id', studentId)
-      .eq('status', 'verified');
-
-    const totalInstitutionalNetPaid = (allStudentPayments || []).reduce(
-      (acc: number, p: any) => acc + calculateNetPaid(p),
-      0
-    );
-    const institutionalOutstandingBalance = Math.max(0, totalInstitutionalFees - totalInstitutionalNetPaid);
-
-    if (courseId) {
-      // 5a. Verify enrollment in course
-      const { data: enrollment, error: enrollError } = await adminClient
-        .from('course_enrollments')
-        .select('id, status')
-        .eq('student_id', studentId)
-        .eq('course_id', courseId)
-        .maybeSingle();
-
-      if (enrollError || !enrollment) {
-        return new Response(
-          JSON.stringify({ error: 'Student is not enrolled in the specified course' }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-
-      const { data: course, error: courseError } = await adminClient
-        .from('courses')
-        .select('id, title, fee')
-        .eq('id', courseId)
-        .single();
-
-      if (courseError || !course) {
-        return new Response(
-          JSON.stringify({ error: 'Selected course not found' }),
-          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      courseData = { id: course.id, title: course.title, fee: Number(course.fee) || 0 };
-
-      // Compute total net verified payments made specifically for this course
-      const { data: coursePayments } = await adminClient
-        .from('payments')
-        .select('amount, status, refund_status, raw_provider_payload')
-        .eq('student_id', studentId)
-        .eq('course_id', courseId)
-        .eq('status', 'verified');
-
-      const courseAlreadyPaid = (coursePayments || []).reduce(
-        (acc: number, p: any) => acc + calculateNetPaid(p),
-        0
+    if (!isAdmin && !isOwner) {
+      return new Response(
+        JSON.stringify({ error: 'Forbidden: You do not have permission to initiate checkout for this student' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
-      expectedMaxBalance = Math.max(0, courseData.fee - courseAlreadyPaid);
-
-      if (amount > expectedMaxBalance) {
-        return new Response(
-          JSON.stringify({
-            error: `Requested amount (₹${amount}) exceeds the remaining balance for "${courseData.title}" (₹${expectedMaxBalance})`,
-          }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-
-      if (amount > institutionalOutstandingBalance) {
-        return new Response(
-          JSON.stringify({
-            error: `Requested amount (₹${amount}) exceeds the student's total outstanding institutional balance (₹${institutionalOutstandingBalance})`,
-          }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-    } else {
-      // 5b. General Institutional Program Fee: Cap at institutional outstanding balance
-      expectedMaxBalance = institutionalOutstandingBalance;
-
-      if (amount > expectedMaxBalance) {
-        return new Response(
-          JSON.stringify({
-            error: `Requested amount (₹${amount}) exceeds the student's total institutional balance (₹${expectedMaxBalance})`,
-          }),
-          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
     }
 
-    // 6. Convert amount to paise (1 INR = 100 paise)
     const amountPaise = Math.round(amount * 100);
+    const receiptRef = `rcpt_legacy_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
     const basicAuth = btoa(`${razorpayKeyId}:${razorpayKeySecret}`);
 
-    // 7. Idempotency & Order Reuse: Check for active, unpaid Razorpay order created in last 15 minutes
-    const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-    let pendingQuery = adminClient
-      .from('payments')
-      .select('*')
-      .eq('student_id', studentId)
-      .eq('payment_method', 'razorpay')
-      .eq('status', 'pending')
-      .eq('amount', amount)
-      .eq('currency', 'INR')
-      .gte('created_at', fifteenMinsAgo);
-
-    if (courseId) {
-      pendingQuery = pendingQuery.eq('course_id', courseId);
-    } else {
-      pendingQuery = pendingQuery.is('course_id', null);
-    }
-
-    const { data: recentPendingOrders } = await pendingQuery;
-    if (recentPendingOrders && recentPendingOrders.length > 0) {
-      const activePending = recentPendingOrders[0];
-      const existingOrderId = activePending.raw_provider_payload?.razorpay_order_id;
-
-      if (existingOrderId) {
-        // Authoritatively verify order status with Razorpay API before reusing
-        try {
-          const rzpOrderCheck = await fetch(`https://api.razorpay.com/v1/orders/${existingOrderId}`, {
-            headers: { 'Authorization': `Basic ${basicAuth}` },
-          });
-
-          if (rzpOrderCheck.ok) {
-            const rzpOrderData = await rzpOrderCheck.json();
-            const rzpNotes = rzpOrderData.notes || {};
-
-            // Strictly verify that student, course, amount, currency, and open status ALL match
-            const studentMatches =
-              activePending.student_id === studentId &&
-              (!rzpNotes.student_id || rzpNotes.student_id === studentId);
-
-            const courseMatches = courseId
-              ? (activePending.course_id === courseId && rzpNotes.course_id === courseId)
-              : (!activePending.course_id && (!rzpNotes.course_id || rzpNotes.course_id === 'general'));
-
-            const amountMatches =
-              Number(activePending.amount) === amount &&
-              rzpOrderData.amount === amountPaise;
-
-            const currencyMatches =
-              activePending.currency === 'INR' &&
-              rzpOrderData.currency === 'INR';
-
-            const statusMatches =
-              rzpOrderData.status === 'created' &&
-              Number(rzpOrderData.amount_paid) === 0;
-
-            if (studentMatches && courseMatches && amountMatches && currencyMatches && statusMatches) {
-              return new Response(
-                JSON.stringify({
-                  success: true,
-                  isReusedOrder: true,
-                  paymentId: activePending.id,
-                  orderId: existingOrderId,
-                  amountPaise: amountPaise,
-                  amountInr: amount,
-                  currency: 'INR',
-                  keyId: razorpayKeyId,
-                  student: {
-                    id: student.id,
-                    code: student.student_id,
-                    name: student.full_name,
-                    email: student.email,
-                    phone: student.phone,
-                  },
-                  course: courseData,
-                }),
-                { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-              );
-            }
-          }
-        } catch (reuseErr) {
-          console.warn('Failed to verify existing order with Razorpay, generating new order:', reuseErr);
-        }
-      }
-    }
-
-    // 8. Generate unique receipt reference and create new Razorpay Order via official Orders API
-    const receiptRef = `rec_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
-    const razorpayResponse = await fetch('https://api.razorpay.com/v1/orders', {
+    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -332,121 +236,44 @@ serve(async (req: Request) => {
       body: JSON.stringify({
         amount: amountPaise,
         currency: 'INR',
-        receipt: receiptRef,
+        receipt: receiptRef.substring(0, 40),
         notes: {
           student_id: student.id,
-          student_code: student.student_id || 'N/A',
-          student_name: student.full_name,
-          course_id: courseData?.id || 'general',
-          course_name: courseData?.title || 'Institutional Fee / Subscription',
-          initiated_by: profile.email || profile.full_name,
-          source: 'IIECM Admin Mobile',
+          student_code: student.student_id,
+          course_id: courseId || '',
+          notes: notes || '',
         },
       }),
     });
 
-    if (!razorpayResponse.ok) {
-      const errorText = await razorpayResponse.text();
-      let errorObj;
-      try {
-        errorObj = JSON.parse(errorText);
-      } catch (_) {
-        errorObj = { message: errorText };
-      }
+    if (!rzpRes.ok) {
+      const errText = await rzpRes.text();
       return new Response(
-        JSON.stringify({
-          error: 'Razorpay Order creation failed',
-          details: errorObj,
-        }),
+        JSON.stringify({ error: 'Failed to create Razorpay order', details: errText }),
         { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    const orderData = await razorpayResponse.json();
+    const rzpOrder = await rzpRes.json();
 
-    // 8. Create a pending payment record in public.payments
-    const pendingTxnRef = `order_${orderData.id}`;
-    const insertPayload = {
-      transaction_ref: pendingTxnRef,
-      student_id: student.id,
-      student_name: student.full_name,
-      course_id: courseData?.id || null,
-      course_name: courseData?.title || 'Institutional Program',
-      amount: amount,
-      currency: 'INR',
-      payment_method: 'razorpay',
-      status: 'pending',
-      payment_date: new Date().toISOString(),
-      refund_status: 'none',
-      notes: notes || 'Online Razorpay checkout initiated',
-      raw_provider_payload: {
-        razorpay_order_id: orderData.id,
-        amount_paise: amountPaise,
-        receipt: receiptRef,
-        created_at: new Date().toISOString(),
-        initiated_by_admin: profile.full_name,
-      },
-    };
-
-    let paymentRecord: any = null;
-    const { data: insertedData, error: insertError } = await adminClient
-      .from('payments')
-      .insert(insertPayload)
-      .select()
-      .single();
-
-    if (insertError) {
-      console.warn(`Initial database insert failed for order ${orderData.id}, attempting retry:`, insertError.message);
-      // Attempt retry once to prevent unnecessary orphaned orders
-      const { data: retryData, error: retryError } = await adminClient
-        .from('payments')
-        .insert(insertPayload)
-        .select()
-        .single();
-
-      if (retryError || !retryData) {
-        // Safe Orphan Handling: Razorpay order exists on gateway but could not be persisted
-        console.error(
-          `CRITICAL: Orphaned Razorpay order created on gateway (orderId=${orderData.id}, receipt=${receiptRef}) for student ${student.id} (amount=₹${amount}), but database insertion failed after retry: ${retryError?.message || insertError.message}`
-        );
-        return new Response(
-          JSON.stringify({
-            error: 'Failed to record pending transaction in database. Please contact administrator.',
-            orderId: orderData.id,
-          }),
-          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
-      }
-      paymentRecord = retryData;
-    } else {
-      paymentRecord = insertedData;
-    }
-
-    // 9. Return checkout payload to Flutter
     return new Response(
       JSON.stringify({
         success: true,
-        paymentId: paymentRecord.id,
-        orderId: orderData.id,
-        amountPaise: amountPaise,
-        amountInr: amount,
+        orderId: rzpOrder.id,
+        amount,
+        amountPaise,
         currency: 'INR',
+        receiptReference: receiptRef,
         keyId: razorpayKeyId,
-        student: {
-          id: student.id,
-          code: student.student_id,
-          name: student.full_name,
-          email: student.email,
-          phone: student.phone,
-        },
-        course: courseData,
+        studentName: student.full_name,
+        studentCode: student.student_id,
       }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Internal Server Error';
+  } catch (err: any) {
+    console.error('Unhandled create-razorpay-order error:', err);
     return new Response(
-      JSON.stringify({ error: message }),
+      JSON.stringify({ error: err.message || 'Internal server error' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   }

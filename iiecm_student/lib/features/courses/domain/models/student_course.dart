@@ -19,6 +19,10 @@ class StudentCourse {
   final DateTime? enrolledAt;
   final String enrollmentStatus; // 'active', 'completed', 'dropped'
   final int enrolledCount;
+  final String? enrollmentId;
+  final double? agreedFee;
+  final String feeCategory; // 'standard', 'universal_free', 'scholarship_waiver'
+  final String? waiverReason;
 
   const StudentCourse({
     required this.id,
@@ -40,10 +44,19 @@ class StudentCourse {
     this.enrolledAt,
     this.enrollmentStatus = 'active',
     this.enrolledCount = 0,
+    this.enrollmentId,
+    this.agreedFee,
+    this.feeCategory = 'standard',
+    this.waiverReason,
   });
 
   bool get isActive => enrollmentStatus.toLowerCase() == 'active';
   bool get isCompleted => enrollmentStatus.toLowerCase() == 'completed';
+  bool get isTuitionFree =>
+      feeCategory == 'universal_free' ||
+      feeCategory == 'scholarship_waiver' ||
+      effectiveFee == 0.0;
+  double get effectiveFee => agreedFee ?? fee;
 
   factory StudentCourse.fromData({
     required Map<String, dynamic> courseJson,
@@ -86,6 +99,11 @@ class StudentCourse {
       enrolledAt: parseDate(enrollmentJson?['enrolled_at']),
       enrollmentStatus: enrollmentJson?['status']?.toString() ?? 'active',
       enrolledCount: enrolledCount,
+      enrollmentId: enrollmentJson?['id']?.toString(),
+      agreedFee: (enrollmentJson?['agreed_fee'] as num?)?.toDouble() ??
+          (courseJson['fee'] as num?)?.toDouble(),
+      feeCategory: enrollmentJson?['fee_category']?.toString() ?? 'standard',
+      waiverReason: enrollmentJson?['waiver_reason']?.toString(),
     );
   }
 }

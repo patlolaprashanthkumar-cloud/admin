@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../providers/payment_providers.dart';
+import '../widgets/create_fee_request_sheet.dart';
+import '../widgets/fee_requests_tab.dart';
 import '../widgets/payment_dashboard_tab.dart';
 import '../widgets/payment_reports_tab.dart';
 import '../widgets/payment_transactions_tab.dart';
+import '../widgets/reconciliation_tab.dart';
 import '../widgets/record_payment_sheet.dart';
 
 class PaymentsScreen extends ConsumerStatefulWidget {
@@ -23,7 +26,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
   }
 
   @override
@@ -44,6 +47,11 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen>
         backgroundColor: isDark ? AppColors.darkSurface : AppColors.warmCream,
         actions: [
           IconButton(
+            tooltip: 'Issue Fee Request',
+            icon: const Icon(Icons.note_add_outlined),
+            onPressed: () => CreateFeeRequestSheet.show(context),
+          ),
+          IconButton(
             tooltip: 'Record Payment',
             icon: const Icon(Icons.add_card_rounded),
             onPressed: () => RecordPaymentSheet.show(context),
@@ -55,6 +63,9 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen>
               ref.invalidate(paymentSummaryProvider);
               ref.invalidate(paymentsListProvider);
               ref.invalidate(allStudentFeeProfilesProvider);
+              ref.invalidate(allFeePaymentRequestsProvider);
+              ref.invalidate(unmatchedCapturesProvider);
+              ref.invalidate(pendingRefundExceptionsProvider);
             },
           ),
         ],
@@ -74,14 +85,23 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen>
             fontWeight: FontWeight.w600,
             fontSize: 12.5,
           ),
+          isScrollable: true,
           tabs: const [
             Tab(
               icon: Icon(Icons.dashboard_rounded, size: 18),
               text: 'Dashboard',
             ),
             Tab(
+              icon: Icon(Icons.outbox_rounded, size: 18),
+              text: 'Fee Requests',
+            ),
+            Tab(
               icon: Icon(Icons.receipt_long_rounded, size: 18),
               text: 'Transactions',
+            ),
+            Tab(
+              icon: Icon(Icons.balance_rounded, size: 18),
+              text: 'Reconciliation',
             ),
             Tab(
               icon: Icon(Icons.assessment_outlined, size: 18),
@@ -96,7 +116,9 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen>
             controller: _tabController,
             children: const [
               PaymentDashboardTab(),
+              FeeRequestsTab(),
               PaymentTransactionsTab(),
+              ReconciliationTab(),
               PaymentReportsTab(),
             ],
           ),

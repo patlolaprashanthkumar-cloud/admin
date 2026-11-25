@@ -168,21 +168,35 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
 
     if (confirmed != true || !mounted) return;
 
-    final success = await ref
-        .read(paymentActionsProvider.notifier)
-        .recordPayment(
-          studentId: _selectedStudent!['id'].toString(),
-          studentName: _selectedStudent!['full_name'].toString(),
-          studentCode: _selectedStudent!['student_id']?.toString(),
-          courseId: _selectedCourse?['id']?.toString(),
-          courseName: _selectedCourse?['title']?.toString(),
-          amount: amount,
-          paymentMethod: _paymentMethod,
-          status: _status,
-          paymentDate: _paymentDate,
-          transactionRef: _txnRefController.text.trim(),
-          notes: _notesController.text.trim(),
-        );
+    final bool success;
+    final enrollmentId = _selectedCourse?['enrollment_id']?.toString();
+    if (enrollmentId != null && enrollmentId.isNotEmpty) {
+      success = await ref
+          .read(paymentActionsProvider.notifier)
+          .recordOfflineCourseFeePayment(
+            enrollmentId: enrollmentId,
+            amount: amount,
+            paymentMethod: _paymentMethod,
+            transactionRef: _txnRefController.text.trim(),
+            notes: _notesController.text.trim(),
+          );
+    } else {
+      success = await ref
+          .read(paymentActionsProvider.notifier)
+          .recordPayment(
+            studentId: _selectedStudent!['id'].toString(),
+            studentName: _selectedStudent!['full_name'].toString(),
+            studentCode: _selectedStudent!['student_id']?.toString(),
+            courseId: _selectedCourse?['id']?.toString(),
+            courseName: _selectedCourse?['title']?.toString(),
+            amount: amount,
+            paymentMethod: _paymentMethod,
+            status: _status,
+            paymentDate: _paymentDate,
+            transactionRef: _txnRefController.text.trim(),
+            notes: _notesController.text.trim(),
+          );
+    }
 
     if (!mounted) return;
 

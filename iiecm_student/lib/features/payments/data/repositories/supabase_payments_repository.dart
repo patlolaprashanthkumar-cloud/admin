@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/network/supabase_client.dart';
+import '../../domain/models/fee_payment_request.dart';
 import '../../domain/models/student_payment.dart';
 import '../../domain/repositories/payments_repository.dart';
 
@@ -101,6 +102,149 @@ class SupabasePaymentsRepository implements PaymentsRepository {
     } catch (e, stack) {
       developer.log(
         'Error fetching payment details for $paymentId: $e',
+        name: 'SupabasePaymentsRepository',
+        error: e,
+        stackTrace: stack,
+      );
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<FeePaymentRequest>> getStudentFeePaymentRequests(
+    String studentRecordId,
+  ) async {
+    if (!AppSupabase.isInitialized) {
+      throw StateError('Supabase is not initialized.');
+    }
+    if (studentRecordId.isEmpty) return [];
+
+    try {
+      final List<dynamic> rows = await _client
+          .from('fee_payment_requests')
+          .select('*, students(full_name, student_id), course_enrollments(courses(title))')
+          .eq('student_id', studentRecordId)
+          .order('created_at', ascending: false)
+          .timeout(const Duration(seconds: 10));
+
+      return rows
+          .map((r) => FeePaymentRequest.fromJson(r as Map<String, dynamic>))
+          .toList();
+    } catch (e, stack) {
+      developer.log(
+        'Error fetching fee payment requests for student $studentRecordId: $e',
+        name: 'SupabasePaymentsRepository',
+        error: e,
+        stackTrace: stack,
+      );
+      return [];
+    }
+  }
+
+  @override
+  Future<FeePaymentRequest?> getFeePaymentRequest(String requestId) async {
+    if (!AppSupabase.isInitialized) {
+      throw StateError('Supabase is not initialized.');
+    }
+    if (requestId.isEmpty) return null;
+
+    try {
+      final List<dynamic> rows = await _client
+          .from('fee_payment_requests')
+          .select('*, students(full_name, student_id), course_enrollments(courses(title))')
+          .eq('id', requestId)
+          .limit(1)
+          .timeout(const Duration(seconds: 8));
+
+      if (rows.isEmpty) return null;
+      return FeePaymentRequest.fromJson(rows.first as Map<String, dynamic>);
+    } catch (e, stack) {
+      developer.log(
+        'Error fetching fee payment request $requestId: $e',
+        name: 'SupabasePaymentsRepository',
+        error: e,
+        stackTrace: stack,
+      );
+      return null;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> createCheckoutOrder({
+    required String paymentRequestId,
+    required double amount,
+  }) async {
+    if (!AppSupabase.isInitialized) {
+      throw StateError('Supabase is not initialized.');
+    }
+
+    try {
+      final response = await _client.functions.invoke(
+        'create-razorpay-order',
+        body: {
+          'paymentRequestId': paymentRequestId,
+          'amount': amount,
+        },
+      );
+
+      if (response.status != 200) {
+        final errorMsg = response.data is Map && response.data['error'] != null
+            ? response.data['error'].toString()
+            : 'Order generation failed (HTTP ${response.status})';
+        throw Exception(errorMsg);
+      }
+
+      final data = response.data is Map
+          ? Map<String, dynamic>.from(response.data as Map)
+          : <String, dynamic>{};
+      return data;
+    } catch (e, stack) {
+      developer.log(
+        'createCheckoutOrder failed: $e',
+        name: 'SupabasePaymentsRepository',
+        error: e,
+        stackTrace: stack,
+      );
+      rethrow;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> verifyCheckoutPayment({
+    required String orderId,
+    required String paymentId,
+    required String signature,
+    required String paymentRequestId,
+  }) async {
+    if (!AppSupabase.isInitialized) {
+      throw StateError('Supabase is not initialized.');
+    }
+
+    try {
+      final response = await _client.functions.invoke(
+        'verify-razorpay-payment',
+        body: {
+          'razorpayOrderId': orderId,
+          'razorpayPaymentId': paymentId,
+          'razorpaySignature': signature,
+          'paymentRequestId': paymentRequestId,
+        },
+      );
+
+      if (response.status != 200) {
+        final errorMsg = response.data is Map && response.data['error'] != null
+            ? response.data['error'].toString()
+            : 'Payment verification failed (HTTP ${response.status})';
+        throw Exception(errorMsg);
+      }
+
+      final data = response.data is Map
+          ? Map<String, dynamic>.from(response.data as Map)
+          : <String, dynamic>{};
+      return data;
+    } catch (e, stack) {
+      developer.log(
+        'verifyCheckoutPayment failed: $e',
         name: 'SupabasePaymentsRepository',
         error: e,
         stackTrace: stack,
