@@ -7,14 +7,16 @@ import '../../../../core/utils/currency_formatter.dart';
 import '../providers/payment_providers.dart';
 
 class CreateFeeRequestSheet extends ConsumerStatefulWidget {
-  const CreateFeeRequestSheet({super.key});
+  final String? initialStudentId;
 
-  static Future<void> show(BuildContext context) {
+  const CreateFeeRequestSheet({super.key, this.initialStudentId});
+
+  static Future<void> show(BuildContext context, {String? initialStudentId}) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => const CreateFeeRequestSheet(),
+      builder: (context) => CreateFeeRequestSheet(initialStudentId: initialStudentId),
     );
   }
 
@@ -128,7 +130,7 @@ class _CreateFeeRequestSheetState extends ConsumerState<CreateFeeRequestSheet> {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Fee payment request of ${CurrencyFormatter.format(amount)} issued successfully.'),
+          content: Text('Payment invoice of ${CurrencyFormatter.format(amount)} sent to student. Student notified.'),
           backgroundColor: AppColors.primaryForest,
         ),
       );
@@ -182,7 +184,7 @@ class _CreateFeeRequestSheetState extends ConsumerState<CreateFeeRequestSheet> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Issue Fee Payment Request',
+                      'Generate Student Invoice',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                         color: isDark ? AppColors.darkTextPrimary : AppColors.primaryForest,
@@ -210,8 +212,20 @@ class _CreateFeeRequestSheetState extends ConsumerState<CreateFeeRequestSheet> {
                         loading: () => const LinearProgressIndicator(),
                         error: (e, _) => Text('Error loading students: $e'),
                         data: (students) {
+                          if (_selectedStudent == null && widget.initialStudentId != null) {
+                            final matching = students.where((s) =>
+                                s['id']?.toString() == widget.initialStudentId ||
+                                s['student_id']?.toString() == widget.initialStudentId);
+                            if (matching.isNotEmpty) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted && _selectedStudent == null) {
+                                  _onStudentSelected(matching.first);
+                                }
+                              });
+                            }
+                          }
                           return DropdownButtonFormField<String>(
-                            value: _selectedStudent?['id']?.toString(),
+                            initialValue: _selectedStudent?['id']?.toString(),
                             decoration: const InputDecoration(
                               labelText: 'Select Student *',
                               prefixIcon: Icon(Icons.person_outline),
@@ -239,7 +253,7 @@ class _CreateFeeRequestSheetState extends ConsumerState<CreateFeeRequestSheet> {
                       // 2. Course Enrollment Selection
                       if (_selectedStudent != null) ...[
                         DropdownButtonFormField<String>(
-                          value: _selectedCourse?['id']?.toString(),
+                          initialValue: _selectedCourse?['id']?.toString(),
                           decoration: const InputDecoration(
                             labelText: 'Select Enrolled Course *',
                             prefixIcon: Icon(Icons.school_outlined),
@@ -412,9 +426,16 @@ class _CreateFeeRequestSheetState extends ConsumerState<CreateFeeRequestSheet> {
                                 width: 20,
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
-                            : const Text(
-                                'Issue Fee Demand Note',
-                                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                            : const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.send_rounded, size: 16, color: Colors.white),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Generate & Send Invoice',
+                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                                  ),
+                                ],
                               ),
                       ),
                     ],

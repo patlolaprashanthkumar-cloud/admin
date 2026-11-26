@@ -224,8 +224,8 @@ class PaymentCard extends StatelessWidget {
                   payment.purposeDescription,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: isDark
-                        ? AppColors.darkTextSecondary
-                        : AppColors.textSecondary,
+                    ? AppColors.darkTextSecondary
+                    : AppColors.textSecondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
@@ -235,6 +235,40 @@ class PaymentCard extends StatelessWidget {
               ),
             ],
           ),
+
+          if (payment.hasExcessRefund) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+              decoration: BoxDecoration(
+                color: AppColors.accentOrange.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppConstants.radiusSm),
+                border: Border.all(
+                  color: AppColors.accentOrange.withValues(alpha: 0.3),
+                  width: 0.8,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    size: 12,
+                    color: AppColors.accentOrange,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Excess ₹${payment.excessUnrefundedAmount.toStringAsFixed(0)} queued for institutional refund',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.accentOrange,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: AppConstants.spacingSm),
           Divider(
             height: 1,

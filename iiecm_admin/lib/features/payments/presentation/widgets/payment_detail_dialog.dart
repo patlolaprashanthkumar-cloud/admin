@@ -335,6 +335,16 @@ class PaymentDetailDialog extends ConsumerWidget {
                 CurrencyFormatter.format(payment.amount),
                 isHighlight: true,
               ),
+              if (payment.isCourseTuition || payment.retainedTuitionAmount != null)
+                _buildDataTile(
+                  'Retained Tuition',
+                  CurrencyFormatter.format(payment.effectiveRetainedTuition),
+                ),
+              if (payment.hasExcessRefund)
+                _buildDataTile(
+                  'Excess Refund Due',
+                  CurrencyFormatter.format(payment.excessUnrefundedAmount!),
+                ),
               _buildDataTile('Payment Method', payment.formattedMethod),
               _buildDataTile(
                 'Payment Date',
@@ -342,8 +352,44 @@ class PaymentDetailDialog extends ConsumerWidget {
               ),
               _buildDataTile('Receipt Number', payment.receiptNumber),
 
+              if (payment.enrollmentId != null)
+                _buildDataTile('Enrollment ID', payment.enrollmentId!),
+              if (payment.paymentRequestId != null)
+                _buildDataTile('Demand Note ID', payment.paymentRequestId!),
+
               if (payment.verifiedBy != null)
                 _buildDataTile('Verified By', payment.verifiedBy!),
+
+              if (payment.hasExcessRefund)
+                Container(
+                  margin: const EdgeInsets.only(top: 8, bottom: 4),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.amber[50],
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.amber[300]!),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: Colors.amber[900],
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Advisory: Payment exceeds remaining tuition balance. An excess amount of ${CurrencyFormatter.format(payment.excessUnrefundedAmount!)} is queued for automated student refund.',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.amber[900],
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
 
               if (payment.isRazorpay) ...[
                 if (payment.razorpayPaymentId != null)

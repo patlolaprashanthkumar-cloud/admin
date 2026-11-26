@@ -1,10 +1,13 @@
+import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../domain/models/fee_payment_request.dart';
 import '../providers/payments_provider.dart';
+import '../services/razorpay_checkout_service.dart';
 
 class PaymentRequestCheckoutSheet extends ConsumerStatefulWidget {
   final FeePaymentRequest request;
@@ -29,8 +32,11 @@ class _PaymentRequestCheckoutSheetState
     extends ConsumerState<PaymentRequestCheckoutSheet> {
   final _amountController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  final _razorpayService = RazorpayCheckoutService();
   bool _isProcessing = false;
   String? _errorMessage;
+  String? _activeOrderId;
+  double _activeAmountToPay = 0.0;
 
   @override
   void initState() {
@@ -38,20 +44,29 @@ class _PaymentRequestCheckoutSheetState
     // Default amount to remaining balance
     _amountController.text =
         widget.request.remainingAmount.toStringAsFixed(0);
+    _razorpayService.initialize(
+      onSuccess: _onRazorpaySuccess,
+      onFailure: _onRazorpayFailure,
+      onWallet: _onRazorpayWallet,
+    );
   }
 
   @override
   void dispose() {
+    _razorpayService.dispose();
     _amountController.dispose();
     super.dispose();
   }
 
   double get _payableAmount {
+    if (!widget.request.isFlexible) {
+      return widget.request.remainingAmount;
+    }
     return double.tryParse(_amountController.text.trim()) ?? 0.0;
   }
 
   Future<void> _initiateCheckout() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (widget.request.isFlexible && !_formKey.currentState!.validate()) return;
 
     final amountToPay = _payableAmount;
     if (amountToPay <= 0 || amountToPay > widget.request.remainingAmount) {
@@ -75,6 +90,7 @@ class _PaymentRequestCheckoutSheetState
     setState(() {
       _isProcessing = true;
       _errorMessage = null;
+      _activeAmountToPay = amountToPay;
     });
 
     try {
@@ -88,86 +104,177 @@ class _PaymentRequestCheckoutSheetState
       );
 
       final orderId = orderData['orderId']?.toString();
-      if (orderId == null || orderId.isEmpty) {
+      final keyId = orderData['keyId']?.toString();
+      final amountPaise = (orderData['amountPaise'] as num?)?.toInt() ??
+          (amountToPay * 100).toInt();
+      final studentName =
+          orderData['studentName']?.toString() ?? 'Student';
+      final studentEmail = orderData['studentEmail']?.toString();
+      final studentPhone = orderData['studentPhone']?.toString();
+
+      if (orderId == null || orderId.isEmpty || keyId == null || keyId.isEmpty) {
         throw Exception('Failed to initialize gateway order.');
       }
 
+      _activeOrderId = orderId;
+
       if (!mounted) return;
 
-      // Step 2: Show Institutional Payment Gateway Confirmation
-      final confirmed = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Razorpay Secure Checkout'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Order ID: $orderId'),
-              const SizedBox(height: 8),
-              Text('Course: ${widget.request.courseTitle ?? "Tuition Fee"}'),
-              const SizedBox(height: 8),
-              Text(
-                'Amount to Pay: ₹${amountToPay.toStringAsFixed(2)}',
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Simulate payment capture or complete gateway checkout?',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.primaryNavy),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Confirm & Pay'),
-            ),
-          ],
-        ),
-      );
-
-      if (confirmed != true) {
-        setState(() => _isProcessing = false);
-        return;
-      }
-
-      // Step 3: Verify Payment via Edge Function `verify-razorpay-payment`
-      final simulatedPaymentId = 'pay_${DateTime.now().millisecondsSinceEpoch}';
-      const simulatedSignature = 'sig_gateway_verified';
-
-      await paymentsNotifier.verifyCheckoutPayment(
+      // Step 2: Open official native Razorpay Checkout Sheet
+      _razorpayService.openCheckout(
+        keyId: keyId,
         orderId: orderId,
-        paymentId: simulatedPaymentId,
-        signature: simulatedSignature,
-        paymentRequestId: widget.request.id,
+        amountPaise: amountPaise,
+        studentName: studentName,
+        studentEmail: studentEmail,
+        studentPhone: studentPhone,
+        courseTitle: widget.request.courseTitle,
       );
-
-      if (!mounted) return;
-
-      Navigator.pop(context); // Close checkout sheet
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Payment of ₹${amountToPay.toStringAsFixed(2)} completed successfully!',
-          ),
-          backgroundColor: AppColors.primaryNavy,
-          behavior: SnackBarBehavior.floating,
-        ),
+    } catch (e, stack) {
+      _razorpayService.resetActiveState();
+      developer.log(
+        'Checkout initiation error: $e',
+        name: 'PaymentRequestCheckoutSheet',
+        error: e,
+        stackTrace: stack,
       );
-    } catch (e) {
       if (!mounted) return;
       setState(() {
         _isProcessing = false;
         _errorMessage = e.toString().replaceFirst('Exception: ', '');
       });
     }
+  }
+
+  Future<void> _onRazorpaySuccess(PaymentSuccessResponse response) async {
+    if (!mounted) return;
+    setState(() {
+      _isProcessing = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final paymentsNotifier =
+          ref.read(studentPaymentsNotifierProvider.notifier);
+
+      // Verify payment with real cryptographic signature from Razorpay
+      final verifyResult = await paymentsNotifier.verifyCheckoutPayment(
+        orderId: response.orderId ?? _activeOrderId ?? '',
+        paymentId: response.paymentId ?? '',
+        signature: response.signature ?? '',
+        paymentRequestId: widget.request.id,
+      );
+
+      if (!mounted) return;
+      Navigator.pop(context); // Close checkout sheet
+
+      // Show comprehensive success acknowledgment
+      final receiptNo =
+          verifyResult['receipt_number'] ?? 'REC-${response.paymentId}';
+      final retainedTuition = (verifyResult['retained_tuition'] as num?)?.toDouble() ??
+          _activeAmountToPay;
+      final excessRefund =
+          (verifyResult['excess_refund'] as num?)?.toDouble() ?? 0.0;
+
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.check_circle, color: AppColors.success, size: 24),
+              SizedBox(width: 8),
+              Text('Payment Successful'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Fee payment of ₹${_activeAmountToPay.toStringAsFixed(2)} has been recorded and verified.',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              Text('Receipt No: $receiptNo',
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+              Text('Payment ID: ${response.paymentId}',
+                  style: const TextStyle(
+                      fontFamily: 'monospace', fontSize: 11, color: Colors.grey)),
+              Text('Retained Tuition: ₹${retainedTuition.toStringAsFixed(2)}',
+                  style: const TextStyle(fontSize: 12)),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.successSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                      color: AppColors.success.withValues(alpha: 0.3)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.check_circle_rounded,
+                        color: AppColors.success, size: 16),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Invoice marked as PAID. Official receipt issued & admin notified.',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.success,
+                            fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (excessRefund > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Excess Refund Due: ₹${excessRefund.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.terracotta,
+                      fontWeight: FontWeight.w700),
+                ),
+                const Text(
+                  'The excess over the agreed course fee will be credited back by the accounts office.',
+                  style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primaryNavy),
+              child: const Text('Done'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isProcessing = false;
+        _errorMessage = 'Payment verification error: $e';
+      });
+    }
+  }
+
+  void _onRazorpayFailure(PaymentFailureResponse response) {
+    _razorpayService.resetActiveState();
+    if (!mounted) return;
+    setState(() {
+      _isProcessing = false;
+      _errorMessage =
+          'Payment cancelled or failed (Code ${response.code}): ${response.message ?? "User cancelled"}';
+    });
+  }
+
+  void _onRazorpayWallet(ExternalWalletResponse response) {
+    developer.log('External wallet selected: ${response.walletName}');
   }
 
   @override

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iiecm_student/features/payments/domain/models/fee_payment_request.dart';
 import 'package:iiecm_student/features/payments/domain/models/student_payment.dart';
 import 'package:iiecm_student/features/payments/presentation/providers/payments_state.dart';
 import 'package:iiecm_student/features/payments/presentation/widgets/payment_card.dart';
@@ -225,7 +226,11 @@ void main() {
 
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(body: PaymentReceiptCard(payment: payment)),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PaymentReceiptCard(payment: payment),
+            ),
+          ),
         ),
       );
 
@@ -238,6 +243,157 @@ void main() {
       expect(find.text('STU-2026-089'), findsOneWidget);
       expect(find.text('₹19999.00'), findsOneWidget);
       expect(find.text('Copy Receipt Voucher'), findsOneWidget);
+    });
+
+    testWidgets('PaymentCard renders excess refund badge when excess balance exists', (
+      tester,
+    ) async {
+      final payment = StudentPayment(
+        id: 'p-excess',
+        transactionRef: 'PAY_EXCESS_01',
+        studentId: 's1',
+        studentName: 'Student',
+        amount: 50000.0,
+        paymentMethod: 'razorpay',
+        status: 'verified',
+        courseName: 'Critical Care Fellowship',
+        paymentDate: DateTime(2026, 11, 5),
+        retainedTuitionAmount: 45000.0,
+        excessUnrefundedAmount: 5000.0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PaymentCard(payment: payment, onTap: () {}),
+          ),
+        ),
+      );
+
+      expect(
+        find.text('Excess ₹5000 queued for institutional refund'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('PaymentReceiptCard renders tuition retention and excess refund breakdown', (
+      tester,
+    ) async {
+      final payment = StudentPayment(
+        id: 'p-excess',
+        transactionRef: 'PAY_EXCESS_02',
+        studentId: 's1',
+        studentName: 'Dr. Aditi Sharma',
+        studentCode: 'STU-2026-089',
+        amount: 50000.0,
+        paymentMethod: 'razorpay',
+        status: 'verified',
+        courseName: 'Emergency Medicine Fellowship',
+        paymentDate: DateTime(2026, 11, 8, 14, 30),
+        retainedTuitionAmount: 45000.0,
+        excessUnrefundedAmount: 5000.0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PaymentReceiptCard(payment: payment),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Retained Tuition Fee:'), findsOneWidget);
+      expect(find.text('₹45000.00'), findsOneWidget);
+      expect(find.text('Excess Balance Queued for Refund:'), findsOneWidget);
+      expect(find.text('₹5000.00'), findsOneWidget);
+    });
+  });
+
+  group('FeePaymentRequest Model Tests', () {
+    test('Parses exact fee request correctly', () {
+      final req = FeePaymentRequest.fromJson({
+        'id': 'req-1',
+        'enrollment_id': 'enr-1',
+        'student_id': 'stu-1',
+        'request_number': 'DMD-2026-001',
+        'amount_requested': 30000.0,
+        'amount_mode': 'exact',
+        'total_paid_amount': 0.0,
+        'status': 'pending',
+        'due_date': '2026-12-31T00:00:00Z',
+        'requested_by': 'Admin',
+        'created_at': '2026-11-26T00:00:00Z',
+        'updated_at': '2026-11-26T00:00:00Z',
+      });
+
+      expect(req.isExact, isTrue);
+      expect(req.isFlexible, isFalse);
+      expect(req.remainingAmount, 30000.0);
+      expect(req.isCompleted, isFalse);
+    });
+
+    test('Parses flexible installment request correctly', () {
+      final req = FeePaymentRequest.fromJson({
+        'id': 'req-2',
+        'enrollment_id': 'enr-2',
+        'student_id': 'stu-1',
+        'request_number': 'DMD-2026-002',
+        'amount_requested': 50000.0,
+        'amount_mode': 'flexible',
+        'min_flexible_amount': 10000.0,
+        'total_paid_amount': 25000.0,
+        'status': 'partially_paid',
+        'due_date': '2026-12-31T00:00:00Z',
+        'requested_by': 'Admin',
+        'created_at': '2026-11-26T00:00:00Z',
+        'updated_at': '2026-11-26T00:00:00Z',
+      });
+
+      expect(req.isExact, isFalse);
+      expect(req.isFlexible, isTrue);
+      expect(req.minFlexibleAmount, 10000.0);
+      expect(req.remainingAmount, 25000.0);
+      expect(req.isPartiallyPaid, isTrue);
+    });
+  });
+
+  group('Course Fee PaymentsState Aggregation Tests', () {
+    test('Calculates totalRetainedTuition and totalExcessBalance correctly', () {
+      final p1 = StudentPayment(
+        id: '1',
+        transactionRef: 'TXN-1',
+        studentId: 's1',
+        studentName: 'Student',
+        amount: 50000.0,
+        paymentMethod: 'razorpay',
+        status: 'verified',
+        paymentDate: DateTime.now(),
+        retainedTuitionAmount: 45000.0,
+        excessUnrefundedAmount: 5000.0,
+      );
+
+      final p2 = StudentPayment(
+        id: '2',
+        transactionRef: 'TXN-2',
+        studentId: 's1',
+        studentName: 'Student',
+        amount: 20000.0,
+        paymentMethod: 'bank_transfer',
+        status: 'verified',
+        paymentDate: DateTime.now(),
+        retainedTuitionAmount: 20000.0,
+        excessUnrefundedAmount: 0.0,
+      );
+
+      final state = PaymentsState(
+        status: PaymentsStatus.loaded,
+        payments: [p1, p2],
+      );
+
+      expect(state.totalRetainedTuition, 65000.0);
+      expect(state.totalExcessBalance, 5000.0);
     });
   });
 }

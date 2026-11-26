@@ -24,6 +24,7 @@ import 'package:iiecm_student/features/courses/presentation/screens/my_courses_s
 import 'package:iiecm_student/features/dashboard/domain/models/student_dashboard_data.dart';
 import 'package:iiecm_student/features/dashboard/domain/repositories/dashboard_repository.dart';
 import 'package:iiecm_student/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:iiecm_student/features/payments/domain/models/fee_payment_request.dart';
 import 'package:iiecm_student/features/payments/domain/models/student_payment.dart';
 import 'package:iiecm_student/features/payments/domain/repositories/payments_repository.dart';
 import 'package:iiecm_student/features/payments/presentation/providers/payments_provider.dart';
@@ -313,6 +314,47 @@ class FakePaymentsRepository implements PaymentsRepository {
       courseName: 'Advanced Emergency Protocols',
       paymentDate: DateTime.now(),
     );
+  }
+
+  @override
+  Future<List<FeePaymentRequest>> getStudentFeePaymentRequests(
+    String studentRecordId,
+  ) async {
+    return [];
+  }
+
+  @override
+  Future<FeePaymentRequest?> getFeePaymentRequest(String requestId) async {
+    return null;
+  }
+
+  @override
+  Future<Map<String, dynamic>> createCheckoutOrder({
+    required String paymentRequestId,
+    required double amount,
+  }) async {
+    return {
+      'success': true,
+      'orderId': 'order_fake_123',
+      'amount': amount,
+      'keyId': 'rzp_test_mock',
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> verifyCheckoutPayment({
+    required String orderId,
+    required String paymentId,
+    required String signature,
+    required String paymentRequestId,
+  }) async {
+    return {
+      'success': true,
+      'paymentId': paymentId,
+      'receipt_number': 'REC-MOCK-001',
+      'retained_tuition': 0.0,
+      'excess_refund': 0.0,
+    };
   }
 }
 

@@ -7,8 +7,8 @@ import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../domain/models/payment_filter.dart';
 import '../providers/payment_providers.dart';
+import 'create_fee_request_sheet.dart';
 import 'payment_detail_dialog.dart';
-import 'record_payment_sheet.dart';
 
 class PaymentDashboardTab extends ConsumerWidget {
   const PaymentDashboardTab({super.key});
@@ -139,7 +139,7 @@ class PaymentDashboardTab extends ConsumerWidget {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: const Icon(
-                              Icons.add_card_rounded,
+                              Icons.post_add_rounded,
                               color: Colors.white,
                               size: 20,
                             ),
@@ -150,14 +150,14 @@ class PaymentDashboardTab extends ConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Record New Fee Receipt',
+                                  'Generate Student Fee Invoice',
                                   style: theme.textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.primaryForest,
                                   ),
                                 ),
                                 const Text(
-                                  'Direct fee credit, bank slip reconciliation, or offline cash entry',
+                                  'Select an enrolled student to generate and dispatch an official course fee invoice',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: AppColors.textSecondary,
@@ -166,7 +166,7 @@ class PaymentDashboardTab extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          FilledButton(
+                          FilledButton.icon(
                             style: FilledButton.styleFrom(
                               backgroundColor: AppColors.primaryForest,
                               padding: const EdgeInsets.symmetric(
@@ -174,9 +174,10 @@ class PaymentDashboardTab extends ConsumerWidget {
                                 vertical: 8,
                               ),
                             ),
-                            onPressed: () => RecordPaymentSheet.show(context),
-                            child: const Text(
-                              'Record',
+                            onPressed: () => CreateFeeRequestSheet.show(context),
+                            icon: const Icon(Icons.send_rounded, size: 14),
+                            label: const Text(
+                              'Generate',
                               style: TextStyle(fontSize: 12),
                             ),
                           ),

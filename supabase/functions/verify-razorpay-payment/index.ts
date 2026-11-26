@@ -350,6 +350,19 @@ serve(async (req: Request) => {
           });
       }
 
+      // 6h. Emit Admin-Facing Notification (broadcast to staff/admins via user_id: null)
+      await adminClient
+        .from('notifications')
+        .insert({
+          user_id: null,
+          title: 'Payment Received',
+          message: `Payment received! ${student?.full_name || 'Student'} has successfully paid ₹${capturedAmount.toFixed(2)}. Ref: ${razorpayPaymentId}, Receipt: ${reservation.receipt_reference}.`,
+          type: 'payment',
+          priority: 'high',
+          read: false,
+          created_at: now,
+        });
+
       return new Response(
         JSON.stringify({
           success: true,

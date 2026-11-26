@@ -7,8 +7,8 @@ import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../domain/models/payment.dart';
 import '../providers/payment_providers.dart';
+import 'create_fee_request_sheet.dart';
 import 'payment_detail_dialog.dart';
-import 'record_payment_sheet.dart';
 
 class PaymentTransactionsTab extends ConsumerStatefulWidget {
   const PaymentTransactionsTab({super.key});
@@ -56,12 +56,12 @@ class _PaymentTransactionsTabState
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primaryForest,
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_card_rounded, size: 20),
+        icon: const Icon(Icons.post_add_rounded, size: 20),
         label: const Text(
-          'Record Payment',
+          'Generate Invoice',
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
-        onPressed: () => RecordPaymentSheet.show(context),
+        onPressed: () => CreateFeeRequestSheet.show(context),
       ),
       body: RefreshIndicator(
         color: AppColors.primaryForest,

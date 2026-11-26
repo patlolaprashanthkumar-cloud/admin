@@ -8,8 +8,8 @@ import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../providers/payment_providers.dart';
 import '../screens/payment_receipt_preview_screen.dart';
+import '../widgets/create_fee_request_sheet.dart';
 import '../widgets/payment_detail_dialog.dart';
-import '../widgets/record_payment_sheet.dart';
 
 class StudentPaymentHistorySheet extends ConsumerWidget {
   final String studentId;
@@ -434,14 +434,14 @@ class StudentPaymentHistorySheet extends ConsumerWidget {
                                 ),
                                 onPressed: () {
                                   Navigator.pop(context);
-                                  RecordPaymentSheet.show(
+                                  CreateFeeRequestSheet.show(
                                     context,
                                     initialStudentId: profile.studentId,
                                   );
                                 },
-                                icon: const Icon(Icons.add, size: 14),
+                                icon: const Icon(Icons.post_add_rounded, size: 14),
                                 label: const Text(
-                                  'Record Payment',
+                                  'Generate Invoice',
                                   style: TextStyle(fontSize: 11),
                                 ),
                               ),

@@ -9,6 +9,8 @@ class StudentPayment {
   final String? studentCode;
   final String? courseId;
   final String? courseName;
+  final String? enrollmentId;
+  final String? paymentRequestId;
   final String? subscriptionPlan;
   final double amount;
   final String currency;
@@ -18,6 +20,10 @@ class StudentPayment {
   final String? verifiedBy;
   final String? rejectionReason;
   final String refundStatus;
+  final double retainedTuitionAmount;
+  final double excessUnrefundedAmount;
+  final int retainedTuitionPaise;
+  final int excessUnrefundedPaise;
   final DateTime? subscriptionStart;
   final DateTime? subscriptionExpiry;
   final String? notes;
@@ -33,6 +39,8 @@ class StudentPayment {
     this.studentCode,
     this.courseId,
     this.courseName,
+    this.enrollmentId,
+    this.paymentRequestId,
     this.subscriptionPlan,
     required this.amount,
     this.currency = 'INR',
@@ -42,6 +50,10 @@ class StudentPayment {
     this.verifiedBy,
     this.rejectionReason,
     this.refundStatus = 'none',
+    this.retainedTuitionAmount = 0.0,
+    this.excessUnrefundedAmount = 0.0,
+    this.retainedTuitionPaise = 0,
+    this.excessUnrefundedPaise = 0,
     this.subscriptionStart,
     this.subscriptionExpiry,
     this.notes,
@@ -50,7 +62,7 @@ class StudentPayment {
     this.updatedAt,
   });
 
-  /// Deterministic Receipt Number matching IIECM Admin convention
+  /// Deterministic Receipt Number matching IIECM convention
   String get receiptNumber {
     if (rawProviderPayload != null &&
         rawProviderPayload!['receipt_number'] != null &&
@@ -68,6 +80,12 @@ class StudentPayment {
   bool get isRefunded =>
       status.toLowerCase() == 'refunded' ||
       refundStatus.toLowerCase() == 'completed';
+
+  bool get hasExcessRefund => excessUnrefundedAmount > 0;
+  bool get isCourseTuition => enrollmentId != null || (courseName != null && courseName!.isNotEmpty);
+
+  double get effectiveRetainedTuition =>
+      retainedTuitionAmount > 0 ? retainedTuitionAmount : amount;
 
   String get displayStatus {
     if (isRefunded) return 'REFUNDED';
@@ -164,6 +182,26 @@ class StudentPayment {
       return DateTime.tryParse(val.toString());
     }
 
+    final parsedAmount = (json['amount'] is num)
+        ? (json['amount'] as num).toDouble()
+        : double.tryParse(json['amount']?.toString() ?? '0') ?? 0.0;
+
+    final parsedRetained = (json['retained_tuition_amount'] is num)
+        ? (json['retained_tuition_amount'] as num).toDouble()
+        : double.tryParse(json['retained_tuition_amount']?.toString() ?? '') ?? parsedAmount;
+
+    final parsedExcess = (json['excess_unrefunded_amount'] is num)
+        ? (json['excess_unrefunded_amount'] as num).toDouble()
+        : double.tryParse(json['excess_unrefunded_amount']?.toString() ?? '') ?? 0.0;
+
+    final parsedRetainedPaise = (json['retained_tuition_paise'] is num)
+        ? (json['retained_tuition_paise'] as num).toInt()
+        : int.tryParse(json['retained_tuition_paise']?.toString() ?? '') ?? (parsedRetained * 100).round();
+
+    final parsedExcessPaise = (json['excess_unrefunded_paise'] is num)
+        ? (json['excess_unrefunded_paise'] as num).toInt()
+        : int.tryParse(json['excess_unrefunded_paise']?.toString() ?? '') ?? (parsedExcess * 100).round();
+
     return StudentPayment(
       id: json['id']?.toString() ?? '',
       transactionRef: json['transaction_ref']?.toString() ?? '',
@@ -172,10 +210,10 @@ class StudentPayment {
       studentCode: code,
       courseId: json['course_id']?.toString(),
       courseName: json['course_name']?.toString(),
+      enrollmentId: json['enrollment_id']?.toString(),
+      paymentRequestId: json['payment_request_id']?.toString(),
       subscriptionPlan: json['subscription_plan']?.toString(),
-      amount: (json['amount'] is num)
-          ? (json['amount'] as num).toDouble()
-          : double.tryParse(json['amount']?.toString() ?? '0') ?? 0.0,
+      amount: parsedAmount,
       currency: json['currency']?.toString() ?? 'INR',
       paymentMethod: json['payment_method']?.toString() ?? 'cash',
       status: json['status']?.toString() ?? 'pending',
@@ -183,6 +221,10 @@ class StudentPayment {
       verifiedBy: json['verified_by']?.toString(),
       rejectionReason: json['rejection_reason']?.toString(),
       refundStatus: json['refund_status']?.toString() ?? 'none',
+      retainedTuitionAmount: parsedRetained,
+      excessUnrefundedAmount: parsedExcess,
+      retainedTuitionPaise: parsedRetainedPaise,
+      excessUnrefundedPaise: parsedExcessPaise,
       subscriptionStart: tryParseDate(json['subscription_start']),
       subscriptionExpiry: tryParseDate(json['subscription_expiry']),
       notes: json['notes']?.toString(),
@@ -190,5 +232,39 @@ class StudentPayment {
       createdAt: tryParseDate(json['created_at']),
       updatedAt: tryParseDate(json['updated_at']),
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'transaction_ref': transactionRef,
+      'student_id': studentId,
+      'student_name': studentName,
+      if (studentCode != null) 'student_code': studentCode,
+      if (courseId != null) 'course_id': courseId,
+      if (courseName != null) 'course_name': courseName,
+      if (enrollmentId != null) 'enrollment_id': enrollmentId,
+      if (paymentRequestId != null) 'payment_request_id': paymentRequestId,
+      if (subscriptionPlan != null) 'subscription_plan': subscriptionPlan,
+      'amount': amount,
+      'currency': currency,
+      'payment_method': paymentMethod,
+      'status': status,
+      'payment_date': paymentDate.toIso8601String(),
+      if (verifiedBy != null) 'verified_by': verifiedBy,
+      if (rejectionReason != null) 'rejection_reason': rejectionReason,
+      'refund_status': refundStatus,
+      'retained_tuition_amount': retainedTuitionAmount,
+      'excess_unrefunded_amount': excessUnrefundedAmount,
+      'retained_tuition_paise': retainedTuitionPaise,
+      'excess_unrefunded_paise': excessUnrefundedPaise,
+      if (subscriptionStart != null)
+        'subscription_start': subscriptionStart!.toIso8601String(),
+      if (subscriptionExpiry != null)
+        'subscription_expiry': subscriptionExpiry!.toIso8601String(),
+      if (notes != null) 'notes': notes,
+      if (rawProviderPayload != null)
+        'raw_provider_payload': rawProviderPayload,
+    };
   }
 }

@@ -21,10 +21,10 @@ class SupabaseCoursesRepository implements CoursesRepository {
     if (studentRecordId.isEmpty) return [];
 
     try {
-      // 1. Fetch student's course enrollment records
+      // 1. Fetch student's course enrollment records with agreed fee snapshots
       final List<dynamic> enrollmentRows = await _client
           .from('course_enrollments')
-          .select('id, course_id, status, enrolled_at')
+          .select('id, course_id, status, enrolled_at, agreed_fee, fee_category, waiver_reason')
           .eq('student_id', studentRecordId)
           .timeout(const Duration(seconds: 12));
 

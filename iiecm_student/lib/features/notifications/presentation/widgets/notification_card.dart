@@ -314,9 +314,10 @@ class NotificationCard extends StatelessWidget {
             ),
           ),
 
-          // 4. Action URL button / Mark Read Action Strip
+          // 4. Action URL button / Payment Action / Mark Read Action Strip
           if ((notification.actionUrl != null &&
                   notification.actionUrl!.isNotEmpty) ||
+              notification.type == NotificationType.payment ||
               !isRead) ...[
             const SizedBox(height: 8),
             Divider(
@@ -348,8 +349,37 @@ class NotificationCard extends StatelessWidget {
                     ),
                     onPressed: onMarkAsRead,
                   ),
+                if (notification.type == NotificationType.payment) ...[
+                  const SizedBox(width: AppConstants.spacingSm),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryNavy,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppConstants.radiusSm,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.payment_rounded, size: 13),
+                    label: const Text(
+                      'View Invoice & Pay',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: () => _handleAction(context),
+                  ),
+                ],
                 if (notification.actionUrl != null &&
-                    notification.actionUrl!.trim().isNotEmpty) ...[
+                    notification.actionUrl!.trim().isNotEmpty &&
+                    notification.type != NotificationType.payment) ...[
                   const SizedBox(width: AppConstants.spacingSm),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(

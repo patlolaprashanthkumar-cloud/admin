@@ -1,7 +1,9 @@
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../core/network/supabase_client.dart';
 import '../../../auth/domain/models/student_profile.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/repositories/supabase_payments_repository.dart';
@@ -26,12 +28,41 @@ final studentPaymentsNotifierProvider =
 class StudentPaymentsNotifier extends StateNotifier<PaymentsState> {
   final PaymentsRepository _repository;
   final StudentProfile? _student;
+  RealtimeChannel? _realtimeChannel;
 
   StudentPaymentsNotifier(this._repository, this._student)
     : super(const PaymentsState()) {
     if (_student != null) {
       loadPayments();
+      _initRealtime();
     }
+  }
+
+  void _initRealtime() {
+    if (!AppSupabase.isInitialized || _student == null) return;
+    try {
+      _realtimeChannel = AppSupabase.client
+          .channel('student_fee_sync_${_student.studentRecordId}')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'payments',
+            callback: (_) => loadPayments(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'fee_payment_requests',
+            callback: (_) => loadPayments(),
+          )
+          .subscribe();
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _realtimeChannel?.unsubscribe();
+    super.dispose();
   }
 
   /// Loads payment transactions and fee requests scoped strictly to the authenticated student's record

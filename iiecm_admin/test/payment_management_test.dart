@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iiecm_admin/features/payments/domain/models/fee_payment_request.dart';
 import 'package:iiecm_admin/features/payments/domain/models/payment.dart';
 import 'package:iiecm_admin/features/payments/domain/models/payment_filter.dart';
 import 'package:iiecm_admin/features/payments/domain/models/razorpay_models.dart';
@@ -476,6 +477,102 @@ void main() {
       expect(profile.totalPaid, 35000.0);
       expect(profile.outstandingBalance, 15000.0);
       expect(profile.derivedStatus, 'partially_refunded');
+    });
+  });
+
+  group('Course Fee Payment System Schema & Workflow Tests', () {
+    test('Payment model correctly maps course-fee schema columns and monetary breakdown', () {
+      final json = {
+        'id': 'pay-fee-101',
+        'transaction_ref': 'TXN-FEE-2026-001',
+        'student_id': 'stu-uuid-001',
+        'student_name': 'Dr. Rajesh Gupta',
+        'course_id': 'course-uuid-002',
+        'course_name': 'Emergency Critical Care Fellowship',
+        'amount': 50000.0,
+        'currency': 'INR',
+        'payment_method': 'razorpay',
+        'status': 'verified',
+        'payment_date': '2026-11-26T10:00:00.000Z',
+        'enrollment_id': 'enr-uuid-001',
+        'payment_request_id': 'req-uuid-001',
+        'retained_tuition_amount': 45000.0,
+        'excess_unrefunded_amount': 5000.0,
+        'retained_tuition_paise': 4500000,
+        'excess_unrefunded_paise': 500000,
+      };
+
+      final payment = Payment.fromJson(json);
+
+      expect(payment.id, 'pay-fee-101');
+      expect(payment.enrollmentId, 'enr-uuid-001');
+      expect(payment.paymentRequestId, 'req-uuid-001');
+      expect(payment.amount, 50000.0);
+      expect(payment.retainedTuitionAmount, 45000.0);
+      expect(payment.excessUnrefundedAmount, 5000.0);
+      expect(payment.retainedTuitionPaise, 4500000);
+      expect(payment.excessUnrefundedPaise, 500000);
+      expect(payment.hasExcessRefund, isTrue);
+      expect(payment.isCourseTuition, isTrue);
+      expect(payment.effectiveRetainedTuition, 45000.0);
+
+      final outJson = payment.toJson();
+      expect(outJson['enrollment_id'], 'enr-uuid-001');
+      expect(outJson['payment_request_id'], 'req-uuid-001');
+      expect(outJson['retained_tuition_amount'], 45000.0);
+      expect(outJson['excess_unrefunded_amount'], 5000.0);
+      expect(outJson['retained_tuition_paise'], 4500000);
+      expect(outJson['excess_unrefunded_paise'], 500000);
+    });
+
+    test('FeePaymentRequest domain model parses exact and flexible modes correctly', () {
+      final exactJson = {
+        'id': 'req-001',
+        'enrollment_id': 'enr-001',
+        'student_id': 'stu-001',
+        'student_name': 'Dr. Sharma',
+        'course_title': 'Trauma Care',
+        'request_number': 'DMD-2026-0001',
+        'amount_requested': 40000.0,
+        'amount_mode': 'exact',
+        'total_paid_amount': 0.0,
+        'status': 'pending',
+        'due_date': '2026-12-15T00:00:00Z',
+        'requested_by': 'Admin',
+        'created_at': '2026-11-26T00:00:00Z',
+        'updated_at': '2026-11-26T00:00:00Z',
+      };
+
+      final exactReq = FeePaymentRequest.fromJson(exactJson);
+      expect(exactReq.isExact, isTrue);
+      expect(exactReq.isFlexible, isFalse);
+      expect(exactReq.remainingAmount, 40000.0);
+      expect(exactReq.minFlexibleAmount, isNull);
+
+      final flexJson = {
+        'id': 'req-002',
+        'enrollment_id': 'enr-002',
+        'student_id': 'stu-002',
+        'student_name': 'Dr. Patel',
+        'course_title': 'Emergency Med',
+        'request_number': 'DMD-2026-0002',
+        'amount_requested': 60000.0,
+        'amount_mode': 'flexible',
+        'min_flexible_amount': 15000.0,
+        'total_paid_amount': 20000.0,
+        'status': 'partially_paid',
+        'due_date': '2026-12-20T00:00:00Z',
+        'requested_by': 'Admin',
+        'created_at': '2026-11-26T00:00:00Z',
+        'updated_at': '2026-11-26T00:00:00Z',
+      };
+
+      final flexReq = FeePaymentRequest.fromJson(flexJson);
+      expect(flexReq.isExact, isFalse);
+      expect(flexReq.isFlexible, isTrue);
+      expect(flexReq.remainingAmount, 40000.0);
+      expect(flexReq.minFlexibleAmount, 15000.0);
+      expect(flexReq.isPartiallyPaid, isTrue);
     });
   });
 }

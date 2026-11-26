@@ -58,16 +58,19 @@ class SupabaseStudentRepository implements StudentRepository {
         );
       }
 
-      // Load enrolled course IDs
+      // Load enrolled course IDs (active only)
       final Map<String, List<String>> studentCourseMap = {};
       try {
         final enrollments = await client
             .from('course_enrollments')
-            .select('student_id, course_id');
+            .select('student_id, course_id, status');
         for (final e in enrollments) {
           final sId = e['student_id']?.toString() ?? '';
           final cId = e['course_id']?.toString() ?? '';
-          studentCourseMap.putIfAbsent(sId, () => []).add(cId);
+          final status = (e['status']?.toString().toLowerCase() ?? 'active');
+          if (status == 'active') {
+            studentCourseMap.putIfAbsent(sId, () => []).add(cId);
+          }
         }
       } catch (_) {}
 
@@ -150,14 +153,16 @@ class SupabaseStudentRepository implements StudentRepository {
         }
       } catch (_) {}
 
-      // Fetch enrolled courses
+      // Fetch active enrolled courses
       List<String> courseIds = [];
       try {
         final enrollments = await client
             .from('course_enrollments')
-            .select('course_id')
+            .select('course_id, status')
             .eq('student_id', id);
         courseIds = enrollments
+            .where((e) =>
+                (e['status']?.toString().toLowerCase() ?? 'active') == 'active')
             .map((e) => e['course_id']?.toString())
             .whereType<String>()
             .toList();
@@ -552,40 +557,24 @@ class SupabaseStudentRepository implements StudentRepository {
             .map((cid) => {'student_id': studentId, 'category_id': cid})
             .toList();
         await client.from('student_categories').insert(inserts);
-      }
 
-      // Automatically unenroll from courses belonging to removed categories
-      // so orphan course enrollments do not prevent student deletion or linger
-      final enrollments = await client
-          .from('course_enrollments')
-          .select('id, course_id')
-          .eq('student_id', studentId);
-
-      if (enrollments.isNotEmpty) {
-        final enrolledCourseIds = enrollments
-            .map((e) => e['course_id']?.toString())
-            .whereType<String>()
-            .toList();
-
-        if (enrolledCourseIds.isNotEmpty) {
-          final courses = await client
-              .from('courses')
-              .select('id, category_id')
-              .inFilter('id', enrolledCourseIds);
-
-          final coursesToRemove = courses
-              .where((c) => !categoryIds.contains(c['category_id']?.toString()))
-              .map((c) => c['id'].toString())
-              .toList();
-
-          if (coursesToRemove.isNotEmpty) {
+        // Update preferred_category on student profile for legacy fallback
+        try {
+          final catRes = await client
+              .from('course_categories')
+              .select('name')
+              .eq('id', categoryIds.first)
+              .maybeSingle();
+          if (catRes != null && catRes['name'] != null) {
             await client
-                .from('course_enrollments')
-                .delete()
-                .eq('student_id', studentId)
-                .inFilter('course_id', coursesToRemove);
+                .from('students')
+                .update({
+                  'preferred_category': catRes['name']?.toString(),
+                  'updated_at': DateTime.now().toIso8601String(),
+                })
+                .eq('id', studentId);
           }
-        }
+        } catch (_) {}
       }
     } catch (e) {
       developer.log(
@@ -603,11 +592,60 @@ class SupabaseStudentRepository implements StudentRepository {
   ) async {
     final client = AppSupabase.client;
     try {
-      await client
+      final enrollments = await client
           .from('course_enrollments')
-          .delete()
+          .select('id, status')
           .eq('student_id', studentId)
-          .eq('course_id', courseId);
+          .eq('course_id', courseId)
+          .limit(1);
+
+      if (enrollments.isEmpty) return;
+      final enrollmentId = enrollments.first['id']?.toString();
+
+      // Check whether financial records (payments, invoices) reference this enrollment
+      bool hasFinancials = false;
+      if (enrollmentId != null) {
+        try {
+          final payments = await client
+              .from('payments')
+              .select('id')
+              .eq('enrollment_id', enrollmentId)
+              .limit(1);
+          if (payments.isNotEmpty) hasFinancials = true;
+
+          if (!hasFinancials) {
+            final requests = await client
+                .from('fee_payment_requests')
+                .select('id')
+                .eq('enrollment_id', enrollmentId)
+                .limit(1);
+            if (requests.isNotEmpty) hasFinancials = true;
+          }
+        } catch (_) {}
+      }
+
+      if (hasFinancials) {
+        // Soft drop to preserve financial audit trail
+        await client
+            .from('course_enrollments')
+            .update({'status': 'dropped'})
+            .eq('student_id', studentId)
+            .eq('course_id', courseId);
+      } else {
+        try {
+          await client
+              .from('course_enrollments')
+              .delete()
+              .eq('student_id', studentId)
+              .eq('course_id', courseId);
+        } catch (_) {
+          await client
+              .from('course_enrollments')
+              .update({'status': 'dropped'})
+              .eq('student_id', studentId)
+              .eq('course_id', courseId);
+        }
+      }
     } catch (e) {
       developer.log(
         'Error unenrolling course $courseId for student $studentId: $e',
@@ -626,36 +664,86 @@ class SupabaseStudentRepository implements StudentRepository {
     try {
       final enrollments = await client
           .from('course_enrollments')
-          .select('id, course_id')
+          .select('id, course_id, status')
           .eq('student_id', studentId);
 
-      final currentCourseIds = enrollments
-          .map((e) => e['course_id']?.toString())
-          .whereType<String>()
-          .toSet();
+      final Map<String, Map<String, dynamic>> existingMap = {};
+      for (final e in enrollments) {
+        final cid = e['course_id']?.toString();
+        if (cid != null) {
+          existingMap[cid] = Map<String, dynamic>.from(e);
+        }
+      }
 
       final targetCourseIds = courseIds.toSet();
 
-      final toRemove = currentCourseIds.difference(targetCourseIds);
-      final toAdd = targetCourseIds.difference(currentCourseIds);
-
-      if (toRemove.isNotEmpty) {
-        await client
-            .from('course_enrollments')
-            .delete()
-            .eq('student_id', studentId)
-            .inFilter('course_id', toRemove.toList());
+      // 1. Activate or insert desired courses
+      for (final cid in targetCourseIds) {
+        if (existingMap.containsKey(cid)) {
+          final existing = existingMap[cid]!;
+          final status = (existing['status']?.toString().toLowerCase() ?? '');
+          if (status != 'active') {
+            await client
+                .from('course_enrollments')
+                .update({'status': 'active'})
+                .eq('id', existing['id']);
+          }
+        } else {
+          await client.from('course_enrollments').insert({
+            'student_id': studentId,
+            'course_id': cid,
+            'status': 'active',
+            'enrolled_at': DateTime.now().toIso8601String(),
+          });
+        }
       }
 
-      if (toAdd.isNotEmpty) {
-        final inserts = toAdd
-            .map((cid) => {
-                  'student_id': studentId,
-                  'course_id': cid,
-                  'status': 'active',
-                })
-            .toList();
-        await client.from('course_enrollments').insert(inserts);
+      // 2. Remove or drop courses that are no longer selected
+      for (final cid in existingMap.keys) {
+        if (!targetCourseIds.contains(cid)) {
+          final existing = existingMap[cid]!;
+          final enrollmentId = existing['id'];
+          final status = (existing['status']?.toString().toLowerCase() ?? '');
+          if (status == 'active') {
+            bool hasFinancials = false;
+            try {
+              final payments = await client
+                  .from('payments')
+                  .select('id')
+                  .eq('enrollment_id', enrollmentId)
+                  .limit(1);
+              if (payments.isNotEmpty) hasFinancials = true;
+
+              if (!hasFinancials) {
+                final requests = await client
+                    .from('fee_payment_requests')
+                    .select('id')
+                    .eq('enrollment_id', enrollmentId)
+                    .limit(1);
+                if (requests.isNotEmpty) hasFinancials = true;
+              }
+            } catch (_) {}
+
+            if (hasFinancials) {
+              await client
+                  .from('course_enrollments')
+                  .update({'status': 'dropped'})
+                  .eq('id', enrollmentId);
+            } else {
+              try {
+                await client
+                    .from('course_enrollments')
+                    .delete()
+                    .eq('id', enrollmentId);
+              } catch (_) {
+                await client
+                    .from('course_enrollments')
+                    .update({'status': 'dropped'})
+                    .eq('id', enrollmentId);
+              }
+            }
+          }
+        }
       }
     } catch (e) {
       developer.log(
@@ -672,8 +760,40 @@ class SupabaseStudentRepository implements StudentRepository {
     required List<String> categoryIds,
     required List<String> courseIds,
   }) async {
-    await updateStudentCategories(studentId, categoryIds);
-    await updateStudentCourses(studentId, courseIds);
+    final client = AppSupabase.client;
+    try {
+      // 1. Try atomic database RPC first
+      try {
+        final res = await client.rpc(
+          'manage_student_streams_and_courses',
+          params: {
+            'p_student_id': studentId,
+            'p_category_ids': categoryIds,
+            'p_course_ids': courseIds,
+          },
+        );
+        developer.log(
+          'manage_student_streams_and_courses RPC result: $res',
+          name: 'SupabaseStudentRepository',
+        );
+        return;
+      } catch (rpcErr) {
+        developer.log(
+          'RPC manage_student_streams_and_courses not ready or failed: $rpcErr. Proceeding with safe direct query sync.',
+          name: 'SupabaseStudentRepository',
+        );
+      }
+
+      // 2. Direct Query Fallback
+      await updateStudentCategories(studentId, categoryIds);
+      await updateStudentCourses(studentId, courseIds);
+    } catch (e) {
+      developer.log(
+        'Error updating streams and courses for student $studentId: $e',
+        name: 'SupabaseStudentRepository',
+      );
+      rethrow;
+    }
   }
 
   @override
@@ -694,12 +814,14 @@ class SupabaseStudentRepository implements StudentRepository {
           .toSet()
           .toList();
 
-      // If empty, fallback to category of enrolled courses
+      // If empty, fallback to category of active enrolled courses
       final enrollments = await client
           .from('course_enrollments')
           .select('course_id, status')
           .eq('student_id', studentId);
       final enrolledCourseIds = enrollments
+          .where((e) =>
+              (e['status']?.toString().toLowerCase() ?? 'active') == 'active')
           .map((e) => e['course_id']?.toString())
           .whereType<String>()
           .toList();

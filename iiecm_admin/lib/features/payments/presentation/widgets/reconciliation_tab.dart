@@ -387,7 +387,7 @@ class ReconciliationTab extends ConsumerWidget {
 
                       // Select Student
                       DropdownButtonFormField<String>(
-                        value: selectedStudentId,
+                        initialValue: selectedStudentId,
                         decoration: const InputDecoration(
                           labelText: 'Select Student *',
                           border: OutlineInputBorder(),
@@ -413,7 +413,7 @@ class ReconciliationTab extends ConsumerWidget {
                       // Select Enrollment
                       if (courses.isNotEmpty)
                         DropdownButtonFormField<String>(
-                          value: selectedEnrollmentId,
+                          initialValue: selectedEnrollmentId,
                           decoration: const InputDecoration(
                             labelText: 'Enrollment / Course',
                             border: OutlineInputBorder(),
@@ -433,7 +433,7 @@ class ReconciliationTab extends ConsumerWidget {
 
                       // Evidence Tier
                       DropdownButtonFormField<String>(
-                        value: evidenceTier,
+                        initialValue: evidenceTier,
                         decoration: const InputDecoration(
                           labelText: 'Evidence Tier *',
                           border: OutlineInputBorder(),

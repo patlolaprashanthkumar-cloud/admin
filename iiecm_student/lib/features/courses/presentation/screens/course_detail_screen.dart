@@ -584,6 +584,43 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                         ),
                       ),
                     ),
+
+                    // Fee Category / Tuition Badge
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: course.isTuitionFree
+                            ? AppColors.successSoft
+                            : (isDark
+                                ? AppColors.darkSurfaceElevated
+                                : AppColors.forestSoft),
+                        borderRadius: BorderRadius.circular(
+                          AppConstants.radiusSm,
+                        ),
+                        border: Border.all(
+                          color: course.isTuitionFree
+                              ? AppColors.success.withValues(alpha: 0.3)
+                              : AppColors.primaryNavy.withValues(alpha: 0.15),
+                        ),
+                      ),
+                      child: Text(
+                        course.isTuitionFree
+                            ? (course.feeCategory == 'scholarship_waiver'
+                                ? 'SCHOLARSHIP'
+                                : 'TUITION FREE')
+                            : 'FEE: ₹${course.effectiveFee.toStringAsFixed(0)}',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: course.isTuitionFree
+                              ? AppColors.success
+                              : AppColors.primaryNavy,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),

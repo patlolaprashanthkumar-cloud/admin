@@ -4,13 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/widgets/responsive_layout.dart';
 import '../providers/payment_providers.dart';
+import '../widgets/admin_payment_notifications_sheet.dart';
 import '../widgets/create_fee_request_sheet.dart';
 import '../widgets/fee_requests_tab.dart';
 import '../widgets/payment_dashboard_tab.dart';
 import '../widgets/payment_reports_tab.dart';
 import '../widgets/payment_transactions_tab.dart';
 import '../widgets/reconciliation_tab.dart';
-import '../widgets/record_payment_sheet.dart';
 
 class PaymentsScreen extends ConsumerStatefulWidget {
   const PaymentsScreen({super.key});
@@ -37,6 +37,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(paymentRealtimeSyncProvider);
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
 
@@ -47,14 +48,14 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen>
         backgroundColor: isDark ? AppColors.darkSurface : AppColors.warmCream,
         actions: [
           IconButton(
-            tooltip: 'Issue Fee Request',
-            icon: const Icon(Icons.note_add_outlined),
-            onPressed: () => CreateFeeRequestSheet.show(context),
+            tooltip: 'Payment Alerts & Notifications',
+            icon: const Icon(Icons.notifications_active_outlined),
+            onPressed: () => AdminPaymentNotificationsSheet.show(context),
           ),
           IconButton(
-            tooltip: 'Record Payment',
-            icon: const Icon(Icons.add_card_rounded),
-            onPressed: () => RecordPaymentSheet.show(context),
+            tooltip: 'Generate Student Invoice',
+            icon: const Icon(Icons.post_add_rounded),
+            onPressed: () => CreateFeeRequestSheet.show(context),
           ),
           IconButton(
             tooltip: 'Refresh',
@@ -93,7 +94,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen>
             ),
             Tab(
               icon: Icon(Icons.outbox_rounded, size: 18),
-              text: 'Fee Requests',
+              text: 'Invoices',
             ),
             Tab(
               icon: Icon(Icons.receipt_long_rounded, size: 18),

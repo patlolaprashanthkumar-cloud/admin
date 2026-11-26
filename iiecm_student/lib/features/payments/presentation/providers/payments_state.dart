@@ -108,6 +108,18 @@ class PaymentsState {
         .fold<double>(0.0, (acc, p) => acc + p.amount);
   }
 
+  double get totalRetainedTuition {
+    return payments
+        .where((p) => p.isVerified)
+        .fold<double>(0.0, (acc, p) => acc + p.effectiveRetainedTuition);
+  }
+
+  double get totalExcessBalance {
+    return payments
+        .where((p) => p.isVerified)
+        .fold<double>(0.0, (acc, p) => acc + p.excessUnrefundedAmount);
+  }
+
   PaymentsState copyWith({
     PaymentsStatus? status,
     List<StudentPayment>? payments,
@@ -122,7 +134,7 @@ class PaymentsState {
       feeRequests: feeRequests ?? this.feeRequests,
       filter: filter ?? this.filter,
       searchQuery: searchQuery ?? this.searchQuery,
-      errorMessage: errorMessage,
+      errorMessage: errorMessage ?? this.errorMessage,
     );
   }
 }

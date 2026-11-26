@@ -241,6 +241,17 @@ serve(async (req: Request) => {
               created_at: now,
             });
           }
+
+          // Emit Admin-Facing Notification (broadcast to staff/admins via user_id: null)
+          await adminClient.from('notifications').insert({
+            user_id: null,
+            title: 'Payment Received',
+            message: `Payment received! ${student?.full_name || 'Student'} has successfully paid ₹${capturedAmount.toFixed(2)}. Ref: ${paymentId}, Receipt: ${reservation.receipt_reference}.`,
+            type: 'payment',
+            priority: 'high',
+            read: false,
+            created_at: now,
+          });
         } else {
           // ===================================================================
           // Case 2: Genuine Unmatched Online Gateway Capture

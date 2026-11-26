@@ -24,6 +24,12 @@ class Payment {
   final DateTime? subscriptionExpiry;
   final String? notes;
   final Map<String, dynamic>? rawProviderPayload;
+  final String? enrollmentId;
+  final String? paymentRequestId;
+  final double? retainedTuitionAmount;
+  final double? excessUnrefundedAmount;
+  final int? retainedTuitionPaise;
+  final int? excessUnrefundedPaise;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -48,6 +54,12 @@ class Payment {
     this.subscriptionExpiry,
     this.notes,
     this.rawProviderPayload,
+    this.enrollmentId,
+    this.paymentRequestId,
+    this.retainedTuitionAmount,
+    this.excessUnrefundedAmount,
+    this.retainedTuitionPaise,
+    this.excessUnrefundedPaise,
     this.createdAt,
     this.updatedAt,
   });
@@ -93,6 +105,16 @@ class Payment {
     final net = amount - refundedAmount;
     return net > 0 ? net : 0.0;
   }
+
+  /// Whether this payment has excess amount beyond agreed course fee queued for refund
+  bool get hasExcessRefund => (excessUnrefundedAmount ?? 0.0) > 0;
+
+  /// Whether this payment is linked to a course enrollment or demand note
+  bool get isCourseTuition => enrollmentId != null || paymentRequestId != null;
+
+  /// Retained tuition amount after accounting for excess balance
+  double get effectiveRetainedTuition =>
+      retainedTuitionAmount ?? (isVerified ? (amount - refundedAmount) : 0.0);
 
   bool get isRazorpay =>
       paymentMethod.toLowerCase() == 'razorpay' ||
@@ -204,6 +226,20 @@ class Payment {
           : null,
       notes: json['notes']?.toString(),
       rawProviderPayload: payload,
+      enrollmentId: json['enrollment_id']?.toString(),
+      paymentRequestId: json['payment_request_id']?.toString(),
+      retainedTuitionAmount: (json['retained_tuition_amount'] is num)
+          ? (json['retained_tuition_amount'] as num).toDouble()
+          : (json['retained_tuition_amount'] != null
+              ? double.tryParse(json['retained_tuition_amount'].toString())
+              : null),
+      excessUnrefundedAmount: (json['excess_unrefunded_amount'] is num)
+          ? (json['excess_unrefunded_amount'] as num).toDouble()
+          : (json['excess_unrefunded_amount'] != null
+              ? double.tryParse(json['excess_unrefunded_amount'].toString())
+              : null),
+      retainedTuitionPaise: (json['retained_tuition_paise'] as num?)?.toInt(),
+      excessUnrefundedPaise: (json['excess_unrefunded_paise'] as num?)?.toInt(),
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,
@@ -236,6 +272,16 @@ class Payment {
       if (notes != null) 'notes': notes,
       if (rawProviderPayload != null)
         'raw_provider_payload': rawProviderPayload,
+      if (enrollmentId != null) 'enrollment_id': enrollmentId,
+      if (paymentRequestId != null) 'payment_request_id': paymentRequestId,
+      if (retainedTuitionAmount != null)
+        'retained_tuition_amount': retainedTuitionAmount,
+      if (excessUnrefundedAmount != null)
+        'excess_unrefunded_amount': excessUnrefundedAmount,
+      if (retainedTuitionPaise != null)
+        'retained_tuition_paise': retainedTuitionPaise,
+      if (excessUnrefundedPaise != null)
+        'excess_unrefunded_paise': excessUnrefundedPaise,
     };
   }
 
@@ -260,6 +306,12 @@ class Payment {
     DateTime? subscriptionExpiry,
     String? notes,
     Map<String, dynamic>? rawProviderPayload,
+    String? enrollmentId,
+    String? paymentRequestId,
+    double? retainedTuitionAmount,
+    double? excessUnrefundedAmount,
+    int? retainedTuitionPaise,
+    int? excessUnrefundedPaise,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -284,6 +336,16 @@ class Payment {
       subscriptionExpiry: subscriptionExpiry ?? this.subscriptionExpiry,
       notes: notes ?? this.notes,
       rawProviderPayload: rawProviderPayload ?? this.rawProviderPayload,
+      enrollmentId: enrollmentId ?? this.enrollmentId,
+      paymentRequestId: paymentRequestId ?? this.paymentRequestId,
+      retainedTuitionAmount:
+          retainedTuitionAmount ?? this.retainedTuitionAmount,
+      excessUnrefundedAmount:
+          excessUnrefundedAmount ?? this.excessUnrefundedAmount,
+      retainedTuitionPaise:
+          retainedTuitionPaise ?? this.retainedTuitionPaise,
+      excessUnrefundedPaise:
+          excessUnrefundedPaise ?? this.excessUnrefundedPaise,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

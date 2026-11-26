@@ -6,6 +6,8 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../courses/domain/models/student_course.dart';
+import '../../../courses/presentation/providers/courses_provider.dart';
 import '../../domain/models/fee_payment_request.dart';
 import '../providers/payments_provider.dart';
 import '../providers/payments_state.dart';
@@ -40,6 +42,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
 
     final paymentsState = ref.watch(studentPaymentsNotifierProvider);
     final paymentsNotifier = ref.read(studentPaymentsNotifierProvider.notifier);
+    final coursesState = ref.watch(enrolledCoursesNotifierProvider);
 
     final filteredPayments = paymentsState.filteredPayments;
     final isLoading = paymentsState.isLoading && paymentsState.payments.isEmpty;
@@ -164,13 +167,25 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             padding: const EdgeInsets.all(AppConstants.spacingMd),
             children: [
               // 1. Institutional Financial Summary Hero Card
-              _buildOverviewCard(paymentsState, isDark, theme),
+              _buildOverviewCard(paymentsState, coursesState.courses, isDark, theme),
               const SizedBox(height: AppConstants.spacingMd),
 
               // 2. Active Fee Demands / Payment Requests
               if (paymentsState.payableFeeRequests.isNotEmpty) ...[
                 _buildPayableRequestsSection(
                   context,
+                  paymentsState.payableFeeRequests,
+                  isDark,
+                  theme,
+                ),
+                const SizedBox(height: AppConstants.spacingMd),
+              ],
+
+              // 2b. Enrolled Courses Fee Status Section
+              if (coursesState.courses.isNotEmpty) ...[
+                _buildEnrolledCoursesFeeStatusSection(
+                  context,
+                  coursesState.courses,
                   paymentsState.payableFeeRequests,
                   isDark,
                   theme,
@@ -304,7 +319,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             ),
             const SizedBox(width: 8),
             Text(
-              'Action Required: Fee Payment Requests',
+              'Action Required: Pending Fee Invoices',
               style: TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 14.5,
@@ -368,15 +383,30 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
-                child: Text(
-                  req.courseTitle ?? 'Tuition Fee Demand',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 14,
-                    color: AppColors.primaryNavy,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      req.courseTitle ?? 'Tuition Fee Demand',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
+                        color: AppColors.primaryNavy,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      'Invoice #: ${req.requestNumber}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontFamily: 'monospace',
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               Container(
@@ -448,7 +478,25 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
   }
 
   /// Institutional summary hero card displaying tuition and fee metrics
-  Widget _buildOverviewCard(PaymentsState state, bool isDark, ThemeData theme) {
+  Widget _buildOverviewCard(
+    PaymentsState state,
+    List<StudentCourse> courses,
+    bool isDark,
+    ThemeData theme,
+  ) {
+    final totalAgreedTuition = courses.fold<double>(
+      0.0,
+      (sum, c) => sum + c.effectiveFee,
+    );
+    final totalPaidTuition = state.totalRetainedTuition > 0
+        ? state.totalRetainedTuition
+        : state.totalVerifiedAmount;
+    final outstandingBalance = (totalAgreedTuition - totalPaidTuition).clamp(
+      0.0,
+      double.infinity,
+    );
+    final pendingExcess = state.totalExcessBalance;
+
     return Container(
       padding: const EdgeInsets.all(AppConstants.spacingMd),
       decoration: BoxDecoration(
@@ -500,7 +548,7 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Institutional billing transactions and official receipts',
+                      'Authoritative institutional tuition accounting and balance',
                       style: TextStyle(
                         color: isDark
                             ? AppColors.darkTextSecondary
@@ -520,43 +568,251 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
             color: isDark ? AppColors.darkBorder : AppColors.borderSubtle,
           ),
           const SizedBox(height: AppConstants.spacingMd),
+
+          // Row 1: Agreed Tuition & Verified Paid
           Row(
             children: [
               Expanded(
                 child: _buildMetricItem(
-                  label: 'Total Verified Paid',
-                  value: '₹${state.totalVerifiedAmount.toStringAsFixed(0)}',
+                  label: 'Total Agreed Tuition',
+                  value: '₹${totalAgreedTuition.toStringAsFixed(0)}',
+                  color: isDark ? Colors.white : AppColors.textPrimary,
+                  icon: Icons.school_outlined,
+                  isDark: isDark,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildMetricItem(
+                  label: 'Verified Paid Tuition',
+                  value: '₹${totalPaidTuition.toStringAsFixed(0)}',
                   color: AppColors.success,
                   icon: Icons.verified_outlined,
                   isDark: isDark,
                 ),
               ),
-              const SizedBox(width: 8),
+            ],
+          ),
+          const SizedBox(height: 8),
+
+          // Row 2: Outstanding Balance & Pending Excess / Invoices
+          Row(
+            children: [
               Expanded(
                 child: _buildMetricItem(
-                  label: 'Verified Invoices',
-                  value: state.verifiedCount.toString(),
-                  color: isDark ? Colors.white : AppColors.textPrimary,
-                  icon: Icons.receipt_rounded,
+                  label: 'Outstanding Balance',
+                  value: '₹${outstandingBalance.toStringAsFixed(0)}',
+                  color: outstandingBalance > 0
+                      ? AppColors.terracotta
+                      : AppColors.success,
+                  icon: Icons.pending_actions_rounded,
                   isDark: isDark,
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _buildMetricItem(
-                  label: 'Pending Invoices',
-                  value: state.pendingCount.toString(),
-                  color: state.pendingCount > 0
-                      ? AppColors.accentOrange
-                      : (isDark ? Colors.white : AppColors.textPrimary),
-                  icon: Icons.hourglass_top_rounded,
-                  isDark: isDark,
-                ),
+                child: pendingExcess > 0
+                    ? _buildMetricItem(
+                        label: 'Excess Queued Refund',
+                        value: '₹${pendingExcess.toStringAsFixed(0)}',
+                        color: AppColors.accentOrange,
+                        icon: Icons.currency_exchange_rounded,
+                        isDark: isDark,
+                      )
+                    : _buildMetricItem(
+                        label: 'Verified Invoices',
+                        value: state.verifiedCount.toString(),
+                        color: isDark ? Colors.white : AppColors.textPrimary,
+                        icon: Icons.receipt_rounded,
+                        isDark: isDark,
+                      ),
               ),
             ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildEnrolledCoursesFeeStatusSection(
+    BuildContext context,
+    List<StudentCourse> courses,
+    List<FeePaymentRequest> activeRequests,
+    bool isDark,
+    ThemeData theme,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.school_rounded,
+              color: AppColors.primaryNavy,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              'Enrolled Courses Fee Status',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 14.5,
+                color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ...courses.map((course) {
+          final matchingReq = activeRequests.cast<FeePaymentRequest?>().firstWhere(
+            (r) =>
+                r?.enrollmentId != null &&
+                r?.enrollmentId == course.enrollmentId,
+            orElse: () => null,
+          );
+
+          final feeText = course.isTuitionFree
+              ? (course.feeCategory == 'scholarship_waiver'
+                  ? 'SCHOLARSHIP WAIVER'
+                  : 'TUITION FREE')
+              : 'Agreed Fee: ₹${course.effectiveFee.toStringAsFixed(0)}';
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(AppConstants.spacingMd),
+            decoration: BoxDecoration(
+              color: isDark ? AppColors.darkSurfaceElevated : AppColors.white,
+              borderRadius: BorderRadius.circular(AppConstants.radiusLg),
+              border: Border.all(
+                color: isDark ? AppColors.darkBorder : AppColors.border,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        course.title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: course.isTuitionFree
+                                  ? AppColors.successSoft
+                                  : AppColors.forestSoft,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              feeText,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: course.isTuitionFree
+                                    ? AppColors.success
+                                    : AppColors.primaryNavy,
+                              ),
+                            ),
+                          ),
+                          if (course.waiverReason != null &&
+                              course.waiverReason!.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                course.waiverReason!,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: AppColors.textSecondary,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (matchingReq != null)
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primaryNavy,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    onPressed: () =>
+                        PaymentRequestCheckoutSheet.show(context, matchingReq),
+                    icon: const Icon(Icons.payment, size: 14),
+                    label: const Text('Pay Fee'),
+                  )
+                else if (course.isTuitionFree)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.successSoft,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      'No Fee Due',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.success,
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppColors.darkBackground
+                          : AppColors.warmCreamLight,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      'Up to date',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 

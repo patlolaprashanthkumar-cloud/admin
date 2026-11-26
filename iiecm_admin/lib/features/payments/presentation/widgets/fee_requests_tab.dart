@@ -36,7 +36,7 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header Bar with "New Request" action
+            // Header Bar with "Send Invoice" action
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -44,7 +44,7 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Fee Payment Requests',
+                      'Payment Invoices & Demands',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                         color: isDark ? AppColors.darkTextPrimary : AppColors.primaryForest,
@@ -52,7 +52,7 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Demand notes issued to students for tuition payment',
+                      'Official payment invoices sent to students for tuition payment',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                       ),
@@ -61,8 +61,8 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
                 ),
                 FilledButton.icon(
                   onPressed: () => CreateFeeRequestSheet.show(context),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('Issue Request'),
+                  icon: const Icon(Icons.send_rounded, size: 16),
+                  label: const Text('Send Invoice'),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.primaryForest,
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -78,17 +78,15 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _buildFilterChip('All Requests', 'all'),
+                  _buildFilterChip('All Invoices', 'all'),
                   const SizedBox(width: 8),
                   _buildFilterChip('Pending', 'pending'),
                   const SizedBox(width: 8),
                   _buildFilterChip('Partially Paid', 'partially_paid'),
                   const SizedBox(width: 8),
-                  _buildFilterChip('Fulfilled', 'fulfilled'),
+                  _buildFilterChip('Paid', 'completed'),
                   const SizedBox(width: 8),
                   _buildFilterChip('Cancelled', 'cancelled'),
-                  const SizedBox(width: 8),
-                  _buildFilterChip('Expired', 'expired'),
                 ],
               ),
             ),
@@ -117,7 +115,13 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
               data: (requests) {
                 final filtered = _selectedStatus == 'all'
                     ? requests
-                    : requests.where((r) => r.status.toLowerCase() == _selectedStatus).toList();
+                    : requests.where((r) {
+                        final s = r.status.toLowerCase();
+                        if (_selectedStatus == 'completed') {
+                          return s == 'completed' || s == 'fulfilled' || s == 'paid';
+                        }
+                        return s == _selectedStatus;
+                      }).toList();
 
                 if (filtered.isEmpty) {
                   return AppCard(
@@ -199,26 +203,34 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
   ) {
     Color statusBgColor;
     Color statusTextColor;
+    String displayStatusText;
     switch (req.status.toLowerCase()) {
+      case 'completed':
       case 'fulfilled':
+      case 'paid':
         statusBgColor = AppColors.primaryForest.withValues(alpha: 0.12);
         statusTextColor = AppColors.primaryForest;
+        displayStatusText = 'PAID';
         break;
       case 'pending':
         statusBgColor = Colors.orange.withValues(alpha: 0.15);
         statusTextColor = Colors.orange.shade800;
+        displayStatusText = 'PENDING';
         break;
       case 'partially_paid':
         statusBgColor = Colors.blue.withValues(alpha: 0.15);
         statusTextColor = Colors.blue.shade800;
+        displayStatusText = 'PARTIALLY PAID';
         break;
       case 'cancelled':
         statusBgColor = AppColors.accentTerracotta.withValues(alpha: 0.15);
         statusTextColor = AppColors.accentTerracotta;
+        displayStatusText = 'CANCELLED';
         break;
       default:
         statusBgColor = Colors.grey.withValues(alpha: 0.15);
         statusTextColor = Colors.grey.shade700;
+        displayStatusText = req.status.replaceAll('_', ' ').toUpperCase();
     }
 
     final isActionable = req.status.toLowerCase() == 'pending' || req.status.toLowerCase() == 'partially_paid';
@@ -242,14 +254,14 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    if (req.studentCode != null)
-                      Text(
-                        'ID: ${req.studentCode}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                          fontSize: 11,
-                        ),
+                    Text(
+                      '${req.studentCode != null ? "ID: ${req.studentCode} · " : ""}Invoice: ${req.requestNumber}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                        fontSize: 11,
+                        fontFamily: 'monospace',
                       ),
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       req.courseTitle ?? 'Enrolled Course',
@@ -268,7 +280,7 @@ class _FeeRequestsTabState extends ConsumerState<FeeRequestsTab> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  req.status.replaceAll('_', ' ').toUpperCase(),
+                  displayStatusText,
                   style: TextStyle(
                     color: statusTextColor,
                     fontWeight: FontWeight.w800,

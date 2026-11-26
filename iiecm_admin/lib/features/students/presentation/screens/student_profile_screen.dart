@@ -10,7 +10,7 @@ import '../../../categories/presentation/providers/category_provider.dart';
 import '../../../courses/presentation/providers/courses_provider.dart';
 import '../../../payments/presentation/providers/payment_providers.dart';
 import '../../../payments/presentation/screens/student_payment_history_sheet.dart';
-import '../../../payments/presentation/widgets/record_payment_sheet.dart';
+import '../../../payments/presentation/widgets/create_fee_request_sheet.dart';
 import '../../domain/models/student.dart';
 import '../providers/students_provider.dart';
 
@@ -53,111 +53,394 @@ class StudentProfileScreen extends ConsumerWidget {
   void _showManageCategoriesDialog(
     BuildContext context,
     WidgetRef ref,
-    Student student,
-  ) {
+    Student initialStudent,
+  ) async {
+    // Ensure categories and courses are loaded if opening directly
+    if (ref.read(categoryNotifierProvider).categories.isEmpty) {
+      await ref.read(categoryNotifierProvider.notifier).loadCategories();
+    }
+    if (ref.read(coursesNotifierProvider).courses.isEmpty) {
+      await ref.read(coursesNotifierProvider.notifier).loadCourses();
+    }
+    if (!context.mounted) return;
+
+    final student =
+        ref.read(studentDetailFamily(initialStudent.id)).valueOrNull ??
+            initialStudent;
     final allCategories = ref.read(categoryNotifierProvider).categories;
     final allCourses = ref.read(coursesNotifierProvider).courses;
-    final selectedCategoryIds = student.assignedCategories
-        .map((c) => c.id)
-        .toSet();
+
+    final selectedCategoryIds =
+        student.assignedCategories.map((c) => c.id).toSet();
     final selectedCourseIds = student.enrolledCourseIds.toSet();
+
+    // Auto-include parent streams of actively enrolled courses so they are visible and editable
+    for (final course in allCourses) {
+      if (selectedCourseIds.contains(course.id)) {
+        final cat = allCategories
+            .where(
+              (c) =>
+                  (course.categoryId != null &&
+                      course.categoryId!.trim().toLowerCase() ==
+                          c.id.trim().toLowerCase()) ||
+                  (course.categoryName.trim().isNotEmpty &&
+                      course.categoryName.trim().toLowerCase() ==
+                          c.name.trim().toLowerCase()),
+            )
+            .firstOrNull;
+        if (cat != null) {
+          selectedCategoryIds.add(cat.id);
+        }
+      }
+    }
+
+    // Identify courses that do not match any categorized stream
+    final assignedCatIds =
+        allCategories.map((c) => c.id.trim().toLowerCase()).toSet();
+    final assignedCatNames =
+        allCategories.map((c) => c.name.trim().toLowerCase()).toSet();
+    final uncategorizedCourses = allCourses.where((c) {
+      final cCatId = (c.categoryId ?? '').trim().toLowerCase();
+      final cCatName = c.categoryName.trim().toLowerCase();
+      final hasMatchedCat = assignedCatIds.contains(cCatId) ||
+          assignedCatNames.contains(cCatName);
+      return !hasMatchedCat;
+    }).toList();
+
+    bool isSaving = false;
+    String? errorMessage;
 
     showDialog(
       context: context,
-      builder: (context) {
+      barrierDismissible: !isSaving,
+      builder: (dialogCtx) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             final isDark = Theme.of(context).brightness == Brightness.dark;
+            final totalSelectedCourses = selectedCourseIds.length;
+            final totalSelectedCategories = selectedCategoryIds.length;
 
             return AlertDialog(
-              title: const Text('Manage Streams & Courses'),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Manage Streams & Courses',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '$totalSelectedCategories streams · $totalSelectedCourses courses selected',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.normal,
+                            color: isDark
+                                ? AppColors.darkTextSecondary
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
               content: SizedBox(
                 width: double.maxFinite,
-                height: MediaQuery.of(context).size.height * 0.6,
-                child: ListView.builder(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  itemCount: allCategories.length,
-                  itemBuilder: (context, index) {
-                    final cat = allCategories[index];
-                    final isChecked = selectedCategoryIds.contains(cat.id);
-                    final catColor = _parseHex(cat.color);
-                    final catCourses = allCourses
-                        .where((c) => c.categoryId == cat.id)
-                        .toList();
-
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      elevation: 0,
-                      color: isChecked
-                          ? catColor.withValues(alpha: isDark ? 0.15 : 0.06)
-                          : (isDark
-                              ? Colors.white.withValues(alpha: 0.04)
-                              : Colors.grey.withValues(alpha: 0.06)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(
-                          color: isChecked
-                              ? catColor.withValues(alpha: 0.4)
-                              : Colors.transparent,
+                height: MediaQuery.of(context).size.height * 0.65,
+                child: Column(
+                  children: [
+                    if (errorMessage != null)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.error.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: AppColors.error.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.error_outline_rounded,
+                              size: 16,
+                              color: AppColors.error,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                errorMessage!,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.error,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            CheckboxListTile(
-                              value: isChecked,
-                              activeColor: catColor,
-                              title: Text(
-                                cat.name,
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                              subtitle: Text(
-                                cat.description,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                              onChanged: (val) {
-                                setDialogState(() {
-                                  if (val == true) {
-                                    selectedCategoryIds.add(cat.id);
-                                  } else {
-                                    selectedCategoryIds.remove(cat.id);
-                                    // When unselecting a stream, automatically unselect all its courses
-                                    for (final c in catCourses) {
-                                      selectedCourseIds.remove(c.id);
-                                    }
-                                  }
-                                });
-                              },
-                            ),
-                            if (isChecked && catCourses.isNotEmpty) ...[
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  left: 20,
-                                  right: 12,
-                                  bottom: 6,
+                    Expanded(
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          ...allCategories.map((cat) {
+                            final isChecked =
+                                selectedCategoryIds.contains(cat.id);
+                            final catColor = _parseHex(cat.color);
+                            final catCourses = allCourses.where((c) {
+                              final matchId = c.categoryId != null &&
+                                  c.categoryId!.trim().toLowerCase() ==
+                                      cat.id.trim().toLowerCase();
+                              final matchName = c.categoryName.trim().isNotEmpty &&
+                                  c.categoryName.trim().toLowerCase() ==
+                                      cat.name.trim().toLowerCase();
+                              return matchId || matchName;
+                            }).toList();
+
+                            final selectedCountInStream = catCourses
+                                .where((c) => selectedCourseIds.contains(c.id))
+                                .length;
+
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              elevation: 0,
+                              color: isChecked
+                                  ? catColor.withValues(
+                                      alpha: isDark ? 0.15 : 0.06)
+                                  : (isDark
+                                      ? Colors.white.withValues(alpha: 0.04)
+                                      : Colors.grey.withValues(alpha: 0.06)),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                side: BorderSide(
+                                  color: isChecked
+                                      ? catColor.withValues(alpha: 0.4)
+                                      : Colors.transparent,
                                 ),
+                              ),
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
                                 child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    CheckboxListTile(
+                                      value: isChecked,
+                                      activeColor: catColor,
+                                      title: Text(
+                                        cat.name,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700),
+                                      ),
+                                      subtitle: Text(
+                                        cat.description,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                      onChanged: isSaving
+                                          ? null
+                                          : (val) {
+                                              setDialogState(() {
+                                                if (val == true) {
+                                                  selectedCategoryIds
+                                                      .add(cat.id);
+                                                } else {
+                                                  selectedCategoryIds
+                                                      .remove(cat.id);
+                                                  for (final c in catCourses) {
+                                                    selectedCourseIds
+                                                        .remove(c.id);
+                                                  }
+                                                }
+                                              });
+                                            },
+                                    ),
+                                    if (isChecked &&
+                                        catCourses.isNotEmpty) ...[
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: 20,
+                                          right: 12,
+                                          bottom: 6,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
+                                              children: [
+                                                Text(
+                                                  'Registered Courses ($selectedCountInStream/${catCourses.length}):',
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight:
+                                                        FontWeight.w600,
+                                                    color: AppColors
+                                                        .textSecondary,
+                                                  ),
+                                                ),
+                                                TextButton(
+                                                  style:
+                                                      TextButton.styleFrom(
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    padding:
+                                                        const EdgeInsets
+                                                            .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 0,
+                                                    ),
+                                                    minimumSize: Size.zero,
+                                                    tapTargetSize:
+                                                        MaterialTapTargetSize
+                                                            .shrinkWrap,
+                                                  ),
+                                                  onPressed: isSaving
+                                                      ? null
+                                                      : () {
+                                                          setDialogState(() {
+                                                            final allSelected =
+                                                                catCourses.every(
+                                                              (c) =>
+                                                                  selectedCourseIds
+                                                                      .contains(
+                                                                          c.id),
+                                                            );
+                                                            if (allSelected) {
+                                                              for (final c
+                                                                  in catCourses) {
+                                                                selectedCourseIds
+                                                                    .remove(
+                                                                        c.id);
+                                                              }
+                                                            } else {
+                                                              for (final c
+                                                                  in catCourses) {
+                                                                selectedCourseIds
+                                                                    .add(c
+                                                                        .id);
+                                                              }
+                                                            }
+                                                          });
+                                                        },
+                                                  child: Text(
+                                                    catCourses.every((c) =>
+                                                            selectedCourseIds
+                                                                .contains(
+                                                                    c.id))
+                                                        ? 'Deselect All'
+                                                        : 'Select All',
+                                                    style: const TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: AppColors
+                                                          .primaryNavy,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            ...catCourses.map((course) {
+                                              final isCourseSelected =
+                                                  selectedCourseIds
+                                                      .contains(course.id);
+                                              return CheckboxListTile(
+                                                dense: true,
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                contentPadding:
+                                                    EdgeInsets.zero,
+                                                value: isCourseSelected,
+                                                activeColor:
+                                                    AppColors.primaryNavy,
+                                                title: Text(
+                                                  course.title,
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight:
+                                                        FontWeight.w600,
+                                                  ),
+                                                ),
+                                                subtitle: Text(
+                                                  '${course.durationWeeks} wks · Fee: ${CurrencyFormatter.format(course.fee)}',
+                                                  style: const TextStyle(
+                                                      fontSize: 10),
+                                                ),
+                                                onChanged: isSaving
+                                                    ? null
+                                                    : (cVal) {
+                                                        setDialogState(() {
+                                                          if (cVal == true) {
+                                                            selectedCourseIds
+                                                                .add(course
+                                                                    .id);
+                                                            selectedCategoryIds
+                                                                .add(cat.id);
+                                                          } else {
+                                                            selectedCourseIds
+                                                                .remove(
+                                                                    course
+                                                                        .id);
+                                                          }
+                                                        });
+                                                      },
+                                              );
+                                            }),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                          if (uncategorizedCourses.isNotEmpty) ...[
+                            Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              elevation: 0,
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.04)
+                                  : Colors.grey.withValues(alpha: 0.06),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
                                   children: [
                                     const Text(
-                                      'Registered Courses in Stream:',
+                                      'Other / General Courses',
                                       style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textSecondary,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    ...catCourses.map((course) {
+                                    const SizedBox(height: 6),
+                                    ...uncategorizedCourses.map((course) {
                                       final isCourseSelected =
-                                          selectedCourseIds.contains(course.id);
+                                          selectedCourseIds
+                                              .contains(course.id);
                                       return CheckboxListTile(
                                         dense: true,
-                                        visualDensity: VisualDensity.compact,
+                                        visualDensity:
+                                            VisualDensity.compact,
                                         contentPadding: EdgeInsets.zero,
                                         value: isCourseSelected,
                                         activeColor: AppColors.primaryNavy,
@@ -170,53 +453,104 @@ class StudentProfileScreen extends ConsumerWidget {
                                         ),
                                         subtitle: Text(
                                           '${course.durationWeeks} wks · Fee: ${CurrencyFormatter.format(course.fee)}',
-                                          style: const TextStyle(fontSize: 10),
+                                          style:
+                                              const TextStyle(fontSize: 10),
                                         ),
-                                        onChanged: (cVal) {
-                                          setDialogState(() {
-                                            if (cVal == true) {
-                                              selectedCourseIds.add(course.id);
-                                            } else {
-                                              selectedCourseIds.remove(course.id);
-                                            }
-                                          });
-                                        },
+                                        onChanged: isSaving
+                                            ? null
+                                            : (cVal) {
+                                                setDialogState(() {
+                                                  if (cVal == true) {
+                                                    selectedCourseIds
+                                                        .add(course.id);
+                                                  } else {
+                                                    selectedCourseIds
+                                                        .remove(course.id);
+                                                  }
+                                                });
+                                              },
                                       );
                                     }),
                                   ],
                                 ),
                               ),
-                            ],
+                            ),
                           ],
-                        ),
+                        ],
                       ),
-                    );
-                  },
+                    ),
+                  ],
                 ),
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: isSaving ? null : () => Navigator.pop(context),
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.primaryNavy,
                   ),
-                  onPressed: () async {
-                    await ref
-                        .read(studentsNotifierProvider.notifier)
-                        .updateStudentStreamsAndCourses(
-                          student.id,
-                          selectedCategoryIds.toList(),
-                          selectedCourseIds.toList(),
-                        );
-                    ref.invalidate(studentDetailFamily(student.id));
-                    ref.invalidate(studentLmsDetailsFamily(student.id));
-                    ref.invalidate(studentFeeProfileProvider(student.id));
-                    if (context.mounted) Navigator.pop(context);
-                  },
-                  child: const Text('Save Changes'),
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          setDialogState(() {
+                            isSaving = true;
+                            errorMessage = null;
+                          });
+                          try {
+                            await ref
+                                .read(studentsNotifierProvider.notifier)
+                                .updateStudentStreamsAndCourses(
+                                  student.id,
+                                  selectedCategoryIds.toList(),
+                                  selectedCourseIds.toList(),
+                                );
+                            ref.invalidate(studentDetailFamily(student.id));
+                            ref.invalidate(
+                                studentLmsDetailsFamily(student.id));
+                            ref.invalidate(
+                                studentFeeProfileProvider(student.id));
+                            if (context.mounted) {
+                              Navigator.pop(context);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Academic streams and courses saved successfully.',
+                                  ),
+                                  backgroundColor: AppColors.success,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setDialogState(() {
+                              isSaving = false;
+                              errorMessage = e.toString();
+                            });
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Failed to save changes: $e',
+                                  ),
+                                  backgroundColor: AppColors.error,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  child: isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Save Changes'),
                 ),
               ],
             );
@@ -1037,13 +1371,13 @@ class StudentProfileScreen extends ConsumerWidget {
                           ),
                           elevation: 0,
                         ),
-                        onPressed: () => RecordPaymentSheet.show(
+                        onPressed: () => CreateFeeRequestSheet.show(
                           context,
                           initialStudentId: student.id,
                         ),
-                        icon: const Icon(Icons.add_card_rounded, size: 15),
+                        icon: const Icon(Icons.post_add_rounded, size: 15),
                         label: const Text(
-                          'Record Fee',
+                          'Generate Invoice',
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,

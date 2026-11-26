@@ -1,7 +1,9 @@
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../../core/network/supabase_client.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../dashboard/presentation/providers/dashboard_provider.dart';
 import '../../data/repositories/supabase_payment_repository.dart';
@@ -121,6 +123,42 @@ final allFeePaymentRequestsProvider =
       final repo = ref.watch(paymentRepositoryProvider);
       return repo.fetchFeePaymentRequests();
     });
+
+/// Realtime Payment & Fee Demand Note Synchronization Provider
+final paymentRealtimeSyncProvider = Provider<void>((ref) {
+  if (!AppSupabase.isInitialized) return;
+  try {
+    final client = AppSupabase.client;
+    final channel = client
+        .channel('admin_fee_payment_sync')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'payments',
+          callback: (_) {
+            ref.invalidate(paymentsListProvider);
+            ref.invalidate(paymentSummaryProvider);
+            ref.invalidate(allStudentFeeProfilesProvider);
+            ref.invalidate(allFeePaymentRequestsProvider);
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'fee_payment_requests',
+          callback: (_) {
+            ref.invalidate(allFeePaymentRequestsProvider);
+            ref.invalidate(paymentsListProvider);
+            ref.invalidate(paymentSummaryProvider);
+          },
+        )
+        .subscribe();
+
+    ref.onDispose(() {
+      channel.unsubscribe();
+    });
+  } catch (_) {}
+});
 
 /// Unmatched Gateway Captures Provider
 final unmatchedCapturesProvider =

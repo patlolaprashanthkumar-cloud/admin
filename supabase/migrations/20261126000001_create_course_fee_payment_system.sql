@@ -137,6 +137,17 @@ BEGIN
   END IF;
 END $$;
 
+-- Safe Historical Data Backfill for Tuition-Free Courses (Executed prior to trigger attachment)
+UPDATE public.course_enrollments ce
+SET 
+  agreed_fee = 0.00,
+  fee_category = 'universal_free',
+  fee_snapshot_at = ce.enrolled_at
+FROM public.courses c
+WHERE ce.course_id = c.id
+  AND ce.agreed_fee IS NULL
+  AND c.is_tuition_free = TRUE;
+
 -- Append-only audit ledger for authorized enrollment fee corrections
 CREATE TABLE IF NOT EXISTS public.course_enrollment_fee_corrections (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -268,6 +279,8 @@ SET search_path = ''
 AS $$
 DECLARE
   v_correction_id UUID;
+  v_course RECORD;
+  v_is_legitimate_tuition_free_snapshot BOOLEAN := FALSE;
 BEGIN
   -- Relational identities are strictly immutable
   IF NEW.course_id IS DISTINCT FROM OLD.course_id THEN
@@ -285,29 +298,55 @@ BEGIN
       OR NEW.waiver_approved_by IS DISTINCT FROM OLD.waiver_approved_by
       OR NEW.waiver_approved_at IS DISTINCT FROM OLD.waiver_approved_at) THEN
 
-    IF NEW.last_correction_token IS NULL OR NEW.last_correction_token IS NOT DISTINCT FROM OLD.last_correction_token THEN
-      RAISE EXCEPTION 'Enrollment financial metadata is strictly immutable. Corrections must be executed via public.reconcile_enrollment_agreed_fee().';
+    -- Narrowly scoped exception: Permits ONLY the legitimate initial tuition-free snapshot
+    -- Requirements:
+    -- 1. OLD.agreed_fee IS NULL (never previously snapshotted)
+    -- 2. NEW.agreed_fee = 0.00
+    -- 3. NEW.fee_category = 'universal_free'
+    -- 4. No waiver or approval metadata modification (must remain strictly NULL)
+    -- 5. Associated catalog course must have is_tuition_free = TRUE
+    IF OLD.agreed_fee IS NULL
+       AND NEW.agreed_fee = 0.00
+       AND NEW.fee_category = 'universal_free'
+       AND NEW.waiver_reason IS NULL AND OLD.waiver_reason IS NULL
+       AND NEW.waiver_approved_by IS NULL AND OLD.waiver_approved_by IS NULL
+       AND NEW.waiver_approved_at IS NULL AND OLD.waiver_approved_at IS NULL THEN
+
+      SELECT is_tuition_free INTO v_course
+      FROM public.courses
+      WHERE id = NEW.course_id;
+
+      IF v_course.is_tuition_free = TRUE THEN
+        v_is_legitimate_tuition_free_snapshot := TRUE;
+      END IF;
     END IF;
 
-    -- Verify that the correction token exists in the append-only audit ledger, matches this exact update, and is unconsumed
-    SELECT id INTO v_correction_id
-    FROM public.course_enrollment_fee_corrections
-    WHERE correction_token = NEW.last_correction_token
-      AND enrollment_id = NEW.id
-      AND new_agreed_fee = NEW.agreed_fee
-      AND new_fee_category = NEW.fee_category
-      AND is_consumed = FALSE
-    FOR UPDATE;
+    -- All other financial modifications strictly require a valid, unconsumed correction token
+    IF NOT v_is_legitimate_tuition_free_snapshot THEN
+      IF NEW.last_correction_token IS NULL OR NEW.last_correction_token IS NOT DISTINCT FROM OLD.last_correction_token THEN
+        RAISE EXCEPTION 'Enrollment financial metadata is strictly immutable. Corrections must be executed via public.reconcile_enrollment_agreed_fee().';
+      END IF;
 
-    IF v_correction_id IS NULL THEN
-      RAISE EXCEPTION 'Invalid, unauthorized, or already-consumed correction token on course_enrollment (id=%)', NEW.id;
+      -- Verify that the correction token exists in the append-only audit ledger, matches this exact update, and is unconsumed
+      SELECT id INTO v_correction_id
+      FROM public.course_enrollment_fee_corrections
+      WHERE correction_token = NEW.last_correction_token
+        AND enrollment_id = NEW.id
+        AND new_agreed_fee = NEW.agreed_fee
+        AND new_fee_category = NEW.fee_category
+        AND is_consumed = FALSE
+      FOR UPDATE;
+
+      IF v_correction_id IS NULL THEN
+        RAISE EXCEPTION 'Invalid, unauthorized, or already-consumed correction token on course_enrollment (id=%)', NEW.id;
+      END IF;
+
+      -- Atomically consume the token to enforce strict single-use semantics
+      UPDATE public.course_enrollment_fee_corrections
+      SET is_consumed = TRUE,
+          consumed_at = NOW()
+      WHERE id = v_correction_id;
     END IF;
-
-    -- Atomically consume the token to enforce strict single-use semantics
-    UPDATE public.course_enrollment_fee_corrections
-    SET is_consumed = TRUE,
-        consumed_at = NOW()
-    WHERE id = v_correction_id;
   END IF;
 
   RETURN NEW;

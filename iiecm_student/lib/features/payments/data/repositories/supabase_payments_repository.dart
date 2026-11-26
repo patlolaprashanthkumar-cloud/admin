@@ -198,6 +198,23 @@ class SupabasePaymentsRepository implements PaymentsRepository {
           ? Map<String, dynamic>.from(response.data as Map)
           : <String, dynamic>{};
       return data;
+    } on FunctionException catch (e, stack) {
+      String msg = 'Checkout service error';
+      if (e.details is Map && e.details['error'] != null) {
+        msg = e.details['error'].toString();
+      } else if (e.details is String &&
+          (e.details as String).trim().isNotEmpty) {
+        msg = e.details as String;
+      } else if (e.reasonPhrase != null && e.reasonPhrase!.isNotEmpty) {
+        msg = e.reasonPhrase!;
+      }
+      developer.log(
+        'createCheckoutOrder FunctionException: $msg (status: ${e.status})',
+        name: 'SupabasePaymentsRepository',
+        error: e,
+        stackTrace: stack,
+      );
+      throw Exception(msg);
     } catch (e, stack) {
       developer.log(
         'createCheckoutOrder failed: $e',
@@ -241,7 +258,31 @@ class SupabasePaymentsRepository implements PaymentsRepository {
       final data = response.data is Map
           ? Map<String, dynamic>.from(response.data as Map)
           : <String, dynamic>{};
+
+      if (data['success'] != true) {
+        final errorMsg =
+            data['error']?.toString() ?? 'Payment verification rejected by server';
+        throw Exception(errorMsg);
+      }
+
       return data;
+    } on FunctionException catch (e, stack) {
+      String msg = 'Payment verification rejected';
+      if (e.details is Map && e.details['error'] != null) {
+        msg = e.details['error'].toString();
+      } else if (e.details is String &&
+          (e.details as String).trim().isNotEmpty) {
+        msg = e.details as String;
+      } else if (e.reasonPhrase != null && e.reasonPhrase!.isNotEmpty) {
+        msg = e.reasonPhrase!;
+      }
+      developer.log(
+        'verifyCheckoutPayment FunctionException: $msg (status: ${e.status})',
+        name: 'SupabasePaymentsRepository',
+        error: e,
+        stackTrace: stack,
+      );
+      throw Exception(msg);
     } catch (e, stack) {
       developer.log(
         'verifyCheckoutPayment failed: $e',
