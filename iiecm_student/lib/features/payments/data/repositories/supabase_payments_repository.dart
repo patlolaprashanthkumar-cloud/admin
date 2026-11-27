@@ -293,4 +293,67 @@ class SupabasePaymentsRepository implements PaymentsRepository {
       rethrow;
     }
   }
+
+  @override
+  Future<Map<String, dynamic>> cancelCheckoutReservation({
+    required String reservationId,
+    String? orderId,
+  }) async {
+    if (!AppSupabase.isInitialized) {
+      throw StateError('Supabase is not initialized.');
+    }
+
+    try {
+      final response = await _client.functions.invoke(
+        'create-razorpay-order',
+        body: {
+          'action': 'cancel',
+          'reservationId': reservationId,
+          'orderId': ?orderId,
+        },
+      );
+
+      if (response.status == 200 && response.data is Map) {
+        return Map<String, dynamic>.from(response.data as Map);
+      }
+
+      // If function returns unexpected status, try direct RPC fallback
+      final rpcRes = await _client.rpc(
+        'cancel_course_fee_checkout_reservation',
+        params: {
+          'p_reservation_id': reservationId,
+          'p_order_id': ?orderId,
+        },
+      );
+      if (rpcRes is Map) {
+        return Map<String, dynamic>.from(rpcRes);
+      }
+
+      final errorMsg = response.data is Map && response.data['error'] != null
+          ? response.data['error'].toString()
+          : 'Cancellation failed (HTTP ${response.status})';
+      throw Exception(errorMsg);
+    } catch (e, stack) {
+      developer.log(
+        'cancelCheckoutReservation error: $e',
+        name: 'SupabasePaymentsRepository',
+        error: e,
+        stackTrace: stack,
+      );
+      // Attempt direct RPC fallback if Edge Function invocation had a network or transient error
+      try {
+        final rpcRes = await _client.rpc(
+          'cancel_course_fee_checkout_reservation',
+          params: {
+            'p_reservation_id': reservationId,
+            'p_order_id': ?orderId,
+          },
+        );
+        if (rpcRes is Map) {
+          return Map<String, dynamic>.from(rpcRes);
+        }
+      } catch (_) {}
+      rethrow;
+    }
+  }
 }

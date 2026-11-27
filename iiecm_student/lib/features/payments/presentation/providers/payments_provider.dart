@@ -143,6 +143,16 @@ class StudentPaymentsNotifier extends StateNotifier<PaymentsState> {
     await loadPayments();
     return result;
   }
+
+  Future<Map<String, dynamic>> cancelCheckoutReservation({
+    required String reservationId,
+    String? orderId,
+  }) async {
+    return _repository.cancelCheckoutReservation(
+      reservationId: reservationId,
+      orderId: orderId,
+    );
+  }
 }
 
 /// Provider for retrieving specific payment details by paymentId

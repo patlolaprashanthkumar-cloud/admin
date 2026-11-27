@@ -309,6 +309,7 @@ DECLARE
   v_enrollment_id UUID;
   v_request RECORD;
   v_enrollment RECORD;
+  v_course RECORD;
   v_student RECORD;
   v_total_retained NUMERIC(10,2) := 0.00;
   v_total_tuition_refunds NUMERIC(10,2) := 0.00;
@@ -339,6 +340,22 @@ BEGIN
   FROM public.course_enrollments
   WHERE id = v_enrollment_id
   FOR UPDATE;
+
+  -- Auto-heal legacy enrollments where agreed_fee is NULL
+  IF v_enrollment.agreed_fee IS NULL THEN
+    SELECT id, title, fee, is_tuition_free INTO v_course FROM public.courses WHERE id = v_enrollment.course_id;
+    IF COALESCE(v_course.is_tuition_free, FALSE) = TRUE THEN
+      UPDATE public.course_enrollments
+      SET agreed_fee = 0.00, fee_category = 'universal_free', fee_snapshot_at = COALESCE(enrolled_at, NOW())
+      WHERE id = v_enrollment.id;
+      v_enrollment.agreed_fee := 0.00;
+    ELSE
+      UPDATE public.course_enrollments
+      SET agreed_fee = COALESCE(v_course.fee, 0.00), fee_category = 'standard', fee_snapshot_at = COALESCE(enrolled_at, NOW())
+      WHERE id = v_enrollment.id;
+      v_enrollment.agreed_fee := COALESCE(v_course.fee, 0.00);
+    END IF;
+  END IF;
 
   -- 3. Lock Level 2: fee_payment_requests FOR UPDATE
   SELECT * INTO v_request
@@ -398,10 +415,20 @@ BEGIN
     AND refund_type = 'tuition_refund'
     AND status = 'completed';
 
-  v_outstanding_balance := GREATEST(0.00, COALESCE(v_enrollment.agreed_fee, 0.00) - (v_total_retained - v_total_tuition_refunds));
+  v_outstanding_balance := GREATEST(
+    0.00,
+    COALESCE(v_enrollment.agreed_fee, 0.00)
+      - (v_total_retained - v_total_tuition_refunds)
+  );
 
   IF v_outstanding_balance <= 0.00 THEN
     RAISE EXCEPTION 'Course fee obligation is already fully settled (outstanding balance: 0.00)';
+  END IF;
+
+  -- Check remaining unfulfilled request liability
+  IF (v_request.total_paid_amount + p_amount) > v_request.amount_requested THEN
+    RAISE EXCEPTION 'Checkout amount ₹% exceeds remaining request liability (₹%)',
+      p_amount, (v_request.amount_requested - v_request.total_paid_amount);
   END IF;
 
   -- Calculate active reservations across ALL requests belonging to this enrollment

@@ -36,6 +36,8 @@ class _PaymentRequestCheckoutSheetState
   bool _isProcessing = false;
   String? _errorMessage;
   String? _activeOrderId;
+  String? _activeReservationId;
+  int _checkoutAttemptCounter = 0;
   double _activeAmountToPay = 0.0;
 
   @override
@@ -55,6 +57,17 @@ class _PaymentRequestCheckoutSheetState
   void dispose() {
     _razorpayService.dispose();
     _amountController.dispose();
+    if (_activeReservationId != null) {
+      final resId = _activeReservationId!;
+      final ordId = _activeOrderId;
+      ref
+          .read(paymentsRepositoryProvider)
+          .cancelCheckoutReservation(
+            reservationId: resId,
+            orderId: ordId,
+          )
+          .catchError((_) => <String, dynamic>{});
+    }
     super.dispose();
   }
 
@@ -87,23 +100,46 @@ class _PaymentRequestCheckoutSheetState
       }
     }
 
+    final currentAttempt = ++_checkoutAttemptCounter;
+
     setState(() {
       _isProcessing = true;
       _errorMessage = null;
       _activeAmountToPay = amountToPay;
     });
 
-    try {
-      final paymentsNotifier =
-          ref.read(studentPaymentsNotifierProvider.notifier);
+    final paymentsNotifier =
+        ref.read(studentPaymentsNotifierProvider.notifier);
 
+    // If an existing unfulfilled reservation was pending from a previous attempt on this sheet,
+    // safely release it first before creating a fresh one.
+    if (_activeReservationId != null) {
+      final oldResId = _activeReservationId!;
+      final oldOrdId = _activeOrderId;
+      _activeReservationId = null;
+      _activeOrderId = null;
+      try {
+        await paymentsNotifier.cancelCheckoutReservation(
+          reservationId: oldResId,
+          orderId: oldOrdId,
+        );
+      } catch (err) {
+        developer.log('Prior reservation cleanup error (handled): $err');
+      }
+    }
+
+    try {
       // Step 1: Create Order via Edge Function `create-razorpay-order`
       final orderData = await paymentsNotifier.createCheckoutOrder(
         paymentRequestId: widget.request.id,
         amount: amountToPay,
       );
 
+      // Guard against old/interleaved checkout attempts
+      if (currentAttempt != _checkoutAttemptCounter) return;
+
       final orderId = orderData['orderId']?.toString();
+      final reservationId = orderData['reservationId']?.toString();
       final keyId = orderData['keyId']?.toString();
       final amountPaise = (orderData['amountPaise'] as num?)?.toInt() ??
           (amountToPay * 100).toInt();
@@ -117,6 +153,7 @@ class _PaymentRequestCheckoutSheetState
       }
 
       _activeOrderId = orderId;
+      _activeReservationId = reservationId;
 
       if (!mounted) return;
 
@@ -147,6 +184,8 @@ class _PaymentRequestCheckoutSheetState
   }
 
   Future<void> _onRazorpaySuccess(PaymentSuccessResponse response) async {
+    _activeReservationId = null;
+    _activeOrderId = null;
     if (!mounted) return;
     setState(() {
       _isProcessing = true;
@@ -265,12 +304,37 @@ class _PaymentRequestCheckoutSheetState
 
   void _onRazorpayFailure(PaymentFailureResponse response) {
     _razorpayService.resetActiveState();
+    final failedOrderId = _activeOrderId;
+    final failedReservationId = _activeReservationId;
+
+    // Reset active checkout references so subsequent Pay Now clicks create a fresh reservation
+    _activeOrderId = null;
+    _activeReservationId = null;
+
     if (!mounted) return;
     setState(() {
       _isProcessing = false;
-      _errorMessage =
-          'Payment cancelled or failed (Code ${response.code}): ${response.message ?? "User cancelled"}';
+      _errorMessage = response.code == Razorpay.PAYMENT_CANCELLED
+          ? 'Payment was cancelled. You can tap Pay with Razorpay to try again.'
+          : 'Payment failed (Code ${response.code}): ${response.message ?? "Transaction declined"}';
     });
+
+    // Release held reservation in background
+    if (failedReservationId != null && failedReservationId.isNotEmpty) {
+      ref
+          .read(studentPaymentsNotifierProvider.notifier)
+          .cancelCheckoutReservation(
+            reservationId: failedReservationId,
+            orderId: failedOrderId,
+          )
+          .catchError((err) {
+        developer.log(
+          'Background reservation release error (handled): $err',
+          name: 'PaymentRequestCheckoutSheet',
+        );
+        return <String, dynamic>{};
+      });
+    }
   }
 
   void _onRazorpayWallet(ExternalWalletResponse response) {

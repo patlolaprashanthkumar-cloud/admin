@@ -104,7 +104,7 @@ serve(async (req: Request) => {
         // Check if there is an active reservation for this order
         const { data: reservations } = await adminClient
           .from('fee_payment_reservations')
-          .select('*, fee_payment_requests(*)')
+          .select('id, razorpay_order_id, receipt_reference')
           .eq('razorpay_order_id', orderId)
           .limit(1);
 
@@ -113,145 +113,37 @@ serve(async (req: Request) => {
         if (reservation) {
           // ===================================================================
           // Case 1: Match to Reservation (Course Fee Request Checkout)
+          // Authoritative atomic database operation: locks reservation FOR UPDATE,
+          // partitions tuition/excess, inserts payment, resolves reservation, queues refund.
           // ===================================================================
-          const { data: student } = await adminClient
-            .from('students')
-            .select('id, full_name, student_id, profile_id')
-            .eq('id', reservation.student_id)
-            .single();
-
-          const { data: enrollment } = await adminClient
-            .from('course_enrollments')
-            .select('id, agreed_fee, course_id, courses(id, title)')
-            .eq('id', reservation.enrollment_id)
-            .single();
-
-          const courseTitle = enrollment?.courses?.title || 'Course';
-          const agreedFee = Number(enrollment?.agreed_fee) || 0;
-
-          // Calculate real-time outstanding balance
-          const { data: existingPayments } = await adminClient
-            .from('payments')
-            .select('retained_tuition_amount')
-            .eq('enrollment_id', reservation.enrollment_id)
-            .eq('status', 'verified');
-
-          const totalRetainedTuition = (existingPayments || []).reduce(
-            (sum: number, p: any) => sum + (Number(p.retained_tuition_amount) || 0),
-            0
-          );
-
-          const { data: confirmedRefunds } = await adminClient
-            .from('fee_refund_operations')
-            .select('refund_amount')
-            .eq('enrollment_id', reservation.enrollment_id)
-            .eq('refund_type', 'tuition_refund')
-            .eq('status', 'completed');
-
-          const totalTuitionRefunds = (confirmedRefunds || []).reduce(
-            (sum: number, r: any) => sum + (Number(r.refund_amount) || 0),
-            0
-          );
-
-          const outstandingBalance = Math.max(0, agreedFee - (totalRetainedTuition - totalTuitionRefunds));
-
-          // Retained Tuition vs Excess Refund Liability
-          const retainedTuition = Math.round(Math.min(capturedAmount, outstandingBalance) * 100) / 100;
-          const excessRefund = Math.round((capturedAmount - retainedTuition) * 100) / 100;
-          const retainedPaise = Math.round(retainedTuition * 100);
-          const excessPaise = Math.round(excessRefund * 100);
-
-          const paymentRecordId = crypto.randomUUID();
-
-          // Insert into public.payments (database trigger automatically synchronizes request accounting)
-          const { error: insertErr } = await adminClient.from('payments').insert({
-            id: paymentRecordId,
-            transaction_ref: paymentId,
-            student_id: student?.id,
-            student_name: student?.full_name || 'Student',
-            course_id: enrollment?.course_id,
-            course_name: courseTitle,
-            enrollment_id: reservation.enrollment_id,
-            payment_request_id: reservation.payment_request_id,
-            amount: capturedAmount,
-            currency: 'INR',
-            payment_method: 'razorpay',
-            status: 'verified',
-            payment_date: now,
-            verified_by: 'Razorpay Webhook (payment.captured)',
-            retained_tuition_amount: retainedTuition,
-            excess_unrefunded_amount: excessRefund,
-            retained_tuition_paise: retainedPaise,
-            excess_unrefunded_paise: excessPaise,
-            raw_provider_payload: {
-              ...paymentEntity,
-              receipt_number: reservation.receipt_reference,
-              reservation_id: reservation.id,
-              webhook_event_id: eventId,
-            },
-            created_at: now,
-            updated_at: now,
-          });
-
-          if (insertErr) {
-            if (insertErr.code === '23505') {
-              console.log(`Concurrent payment insertion detected for ${paymentId}. Handled cleanly.`);
-              return new Response(JSON.stringify({ status: 'ok', message: 'Already recorded' }), { status: 200 });
+          const { data: recordResult, error: recordErr } = await adminClient.rpc(
+            'record_verified_razorpay_course_fee_payment',
+            {
+              p_reservation_id: reservation.id,
+              p_order_id: orderId,
+              p_payment_id: paymentId,
+              p_captured_amount: capturedAmount,
+              p_verified_by: 'Razorpay Webhook (payment.captured)',
+              p_raw_payload: {
+                ...paymentEntity,
+                webhook_event_id: eventId,
+              },
             }
-            console.error('Failed to insert webhook payment record:', insertErr);
-            throw insertErr;
+          );
+
+          if (recordErr || !recordResult || recordResult.success !== true) {
+            console.error('Webhook atomic payment recording failed:', recordErr || recordResult);
+            // Return retryable HTTP 500 error so Razorpay will re-deliver the webhook
+            return new Response(
+              JSON.stringify({
+                error: recordErr?.message || recordResult?.message || 'Authoritative payment recording failed',
+              }),
+              { status: 500, headers: { 'Content-Type': 'application/json' } }
+            );
           }
 
-          // Mark reservation fulfilled
-          await adminClient
-            .from('fee_payment_reservations')
-            .update({ status: 'fulfilled', updated_at: now })
-            .eq('id', reservation.id);
-
-          // Queue excess refund if overpayment
-          if (excessRefund > 0) {
-            const refundOpId = crypto.randomUUID();
-            await adminClient.from('fee_refund_operations').insert({
-              id: refundOpId,
-              payment_id: paymentRecordId,
-              enrollment_id: reservation.enrollment_id,
-              student_id: reservation.student_id,
-              payment_request_id: reservation.payment_request_id,
-              refund_type: 'excess_refund',
-              refund_amount: excessRefund,
-              refund_amount_paise: excessPaise,
-              status: 'pending',
-              idempotency_key: `ref_${refundOpId.replace(/-/g, '')}`,
-              requires_institutional_resolution: true,
-              created_at: now,
-              updated_at: now,
-            });
-          }
-
-          // Emit student notification
-          if (student?.profile_id) {
-            await adminClient.from('notifications').insert({
-              user_id: student.profile_id,
-              title: excessRefund > 0 ? 'Payment Verified with Excess Balance' : 'Payment Verified Successfully',
-              message: excessRefund > 0
-                ? `Payment of ₹${capturedAmount.toFixed(2)} received. ₹${retainedTuition.toFixed(2)} applied to ${courseTitle} tuition; excess ₹${excessRefund.toFixed(2)} queued for institutional refund.`
-                : `Payment of ₹${capturedAmount.toFixed(2)} for ${courseTitle} tuition has been confirmed. Receipt: ${reservation.receipt_reference}`,
-              type: 'payment',
-              read: false,
-              created_at: now,
-            });
-          }
-
-          // Emit Admin-Facing Notification (broadcast to staff/admins via user_id: null)
-          await adminClient.from('notifications').insert({
-            user_id: null,
-            title: 'Payment Received',
-            message: `Payment received! ${student?.full_name || 'Student'} has successfully paid ₹${capturedAmount.toFixed(2)}. Ref: ${paymentId}, Receipt: ${reservation.receipt_reference}.`,
-            type: 'payment',
-            priority: 'high',
-            read: false,
-            created_at: now,
-          });
+          console.log(`Payment ${paymentId} recorded successfully via atomic RPC for order ${orderId}.`);
+          return new Response(JSON.stringify({ status: 'ok', message: 'Processed successfully' }), { status: 200 });
         } else {
           // ===================================================================
           // Case 2: Genuine Unmatched Online Gateway Capture

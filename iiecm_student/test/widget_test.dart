@@ -356,6 +356,18 @@ class FakePaymentsRepository implements PaymentsRepository {
       'excess_refund': 0.0,
     };
   }
+
+  @override
+  Future<Map<String, dynamic>> cancelCheckoutReservation({
+    required String reservationId,
+    String? orderId,
+  }) async {
+    return {
+      'success': true,
+      'reservation_id': reservationId,
+      'status': 'cancelled',
+    };
+  }
 }
 
 void main() {

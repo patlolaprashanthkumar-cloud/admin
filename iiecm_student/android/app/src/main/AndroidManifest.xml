@@ -43,5 +43,18 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Razorpay UPI Intent resolution on Android 11+ (API 30+) -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="upi"/>
+        </intent>
+        <!-- Explicit package visibility for Indian UPI applications -->
+        <package android:name="com.google.android.apps.nbu.paisa.user"/> <!-- Google Pay -->
+        <package android:name="com.phonepe.app"/> <!-- PhonePe -->
+        <package android:name="net.one97.paytm"/> <!-- Paytm -->
+        <package android:name="in.org.npci.upiapp"/> <!-- BHIM -->
+        <package android:name="com.whatsapp"/> <!-- WhatsApp Pay -->
+        <package android:name="com.cred.club"/> <!-- CRED -->
+        <package android:name="com.amazon.mShop.android.shopping"/> <!-- Amazon Pay -->
     </queries>
 </manifest>

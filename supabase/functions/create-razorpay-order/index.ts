@@ -11,10 +11,13 @@ const corsHeaders = {
 };
 
 interface CreateOrderPayload {
+  action?: string;
+  reservationId?: string;
+  orderId?: string;
   paymentRequestId?: string;
   studentId?: string;
   courseId?: string;
-  amount: number;
+  amount?: number;
   notes?: string;
 }
 
@@ -72,6 +75,49 @@ serve(async (req: Request) => {
 
     // 2. Parse payload
     const payload: CreateOrderPayload = await req.json();
+
+    // =========================================================================
+    // CASE 0: Cancel / Release Checkout Reservation on Dismissal or Abandonment
+    // =========================================================================
+    if (payload.action === 'cancel' || payload.action === 'cancel_reservation') {
+      const reservationId = payload.reservationId;
+      const orderId = payload.orderId;
+
+      if (!reservationId) {
+        return new Response(
+          JSON.stringify({ error: 'reservationId is required for cancellation' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // Authoritative atomic database RPC executed under the authenticated user's session
+      // (Enforces transaction isolation, SELECT ... FOR UPDATE row-level locking, and ownership)
+      const { data: rpcData, error: rpcErr } = await client.rpc(
+        'cancel_course_fee_checkout_reservation',
+        {
+          p_reservation_id: reservationId,
+          p_order_id: orderId || null,
+        }
+      );
+
+      if (rpcErr) {
+        console.error('Cancellation RPC failed:', rpcErr);
+        const errMsg = rpcErr.message || 'Failed to cancel checkout reservation';
+        const isForbidden = errMsg.includes('Access denied');
+        const statusCode = isForbidden ? 403 : 400;
+
+        return new Response(
+          JSON.stringify({ error: errMsg }),
+          { status: statusCode, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify(rpcData),
+        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const { paymentRequestId, studentId, courseId, amount, notes } = payload;
 
     if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {

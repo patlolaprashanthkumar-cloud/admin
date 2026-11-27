@@ -33,4 +33,10 @@ abstract class PaymentsRepository {
     required String signature,
     required String paymentRequestId,
   });
+
+  /// Safely releases an uncompleted checkout reservation when Razorpay is dismissed or cancelled
+  Future<Map<String, dynamic>> cancelCheckoutReservation({
+    required String reservationId,
+    String? orderId,
+  });
 }

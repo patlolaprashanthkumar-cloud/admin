@@ -111,10 +111,12 @@ class RazorpayCheckoutService {
     final Map<String, dynamic> options = {
       'key': keyId.trim(),
       'amount': amountPaise,
+      'currency': 'INR',
       'name': 'IIECM Institute',
       'description': description,
       'order_id': orderId.trim(),
       'timeout': 300, // 5 minutes session
+      'send_sms_hash': true,
       'prefill': {
         if (studentPhone != null && studentPhone.trim().isNotEmpty)
           'contact': studentPhone.trim(),
@@ -125,11 +127,11 @@ class RazorpayCheckoutService {
       'theme': {
         'color': '#0C2340',
       },
-      'external': {
-        'wallets': ['paytm', 'mobikwik', 'freecharge'],
-      },
       'retry': {'enabled': true, 'max_count': 3},
-      'modal': {'confirm_close': true},
+      'modal': {
+        'confirm_close': true,
+        'animation': true,
+      },
     };
 
     try {
