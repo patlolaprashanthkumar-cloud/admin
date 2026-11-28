@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../categories/presentation/providers/category_provider.dart';
+import '../../../courses/domain/models/course.dart';
 import '../../../courses/presentation/providers/courses_provider.dart';
 import '../../domain/models/faculty.dart';
 import '../providers/faculty_provider.dart';
@@ -112,11 +113,18 @@ class _AddEditFacultySheetState extends ConsumerState<AddEditFacultySheet> {
         createdAt: widget.faculty?.createdAt ?? DateTime.now(),
       );
 
+      final coursesState = ref.read(coursesNotifierProvider);
+      final validCourseIds = _selectedCourseIds.where((cId) {
+        final course =
+            coursesState.courses.where((c) => c.id == cId).firstOrNull;
+        return course != null && _selectedCategoryIds.contains(course.categoryId);
+      }).toList();
+
       if (isEditing) {
         final success = await notifier.updateFaculty(
           facultyData,
           categoryIds: _selectedCategoryIds.toList(),
-          courseIds: _selectedCourseIds.toList(),
+          courseIds: validCourseIds,
         );
 
         if (!mounted) return;
@@ -145,7 +153,7 @@ class _AddEditFacultySheetState extends ConsumerState<AddEditFacultySheet> {
         final result = await notifier.createFaculty(
           facultyData,
           categoryIds: _selectedCategoryIds.toList(),
-          courseIds: _selectedCourseIds.toList(),
+          courseIds: validCourseIds,
         );
 
         if (!mounted) return;
@@ -458,6 +466,7 @@ class _AddEditFacultySheetState extends ConsumerState<AddEditFacultySheet> {
 
                     // Experience & Status
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: TextFormField(
@@ -483,6 +492,8 @@ class _AddEditFacultySheetState extends ConsumerState<AddEditFacultySheet> {
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             initialValue: _status,
+                            isDense: true,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'Status',
                               prefixIcon: Icon(Icons.toggle_on_outlined),
@@ -569,6 +580,14 @@ class _AddEditFacultySheetState extends ConsumerState<AddEditFacultySheet> {
                                   _selectedCategoryIds.add(cat.id);
                                 } else {
                                   _selectedCategoryIds.remove(cat.id);
+                                  // Prune courses belonging to this deselected category
+                                  final removedCourseIds = coursesState.courses
+                                      .where((c) => c.categoryId == cat.id)
+                                      .map((c) => c.id)
+                                      .toSet();
+                                  _selectedCourseIds.removeWhere(
+                                    removedCourseIds.contains,
+                                  );
                                 }
                               });
                             },
@@ -615,69 +634,158 @@ class _AddEditFacultySheetState extends ConsumerState<AddEditFacultySheet> {
                     ),
                     const SizedBox(height: 10),
 
-                    if (coursesState.courses.isEmpty)
-                      const Text(
-                        'No courses found in catalog.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      )
-                    else
-                      Container(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: isDark
-                                ? AppColors.darkBorder
-                                : AppColors.divider,
-                          ),
-                          borderRadius: BorderRadius.circular(
-                            AppConstants.radiusMedium,
-                          ),
-                        ),
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: coursesState.courses.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final course = coursesState.courses[index];
-                            final isAssigned = _selectedCourseIds.contains(
-                              course.id,
-                            );
-                            return CheckboxListTile(
-                              dense: true,
-                              title: Text(
-                                course.title,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                    Builder(
+                      builder: (context) {
+                        final displayedCourses = _selectedCategoryIds.isEmpty
+                            ? <Course>[]
+                            : coursesState.courses
+                                .where(
+                                  (c) =>
+                                      _selectedCategoryIds.contains(c.categoryId),
+                                )
+                                .toList();
+
+                        if (_selectedCategoryIds.isEmpty) {
+                          return Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.darkSurface
+                                  : AppColors.surface,
+                              border: Border.all(
+                                color: isDark
+                                    ? AppColors.darkBorder
+                                    : AppColors.divider,
                               ),
-                              subtitle: Text(
-                                '${course.categoryName} • ${course.format.toUpperCase()}',
-                                style: TextStyle(
-                                  fontSize: 11,
+                              borderRadius: BorderRadius.circular(
+                                AppConstants.radiusMedium,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 20,
                                   color: isDark
                                       ? AppColors.darkTextSecondary
                                       : AppColors.textSecondary,
                                 ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Select one or more assigned teaching categories above to display and allocate courses.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark
+                                          ? AppColors.darkTextSecondary
+                                          : AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+
+                        if (displayedCourses.isEmpty) {
+                          return Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.darkSurface
+                                  : AppColors.surface,
+                              border: Border.all(
+                                color: isDark
+                                    ? AppColors.darkBorder
+                                    : AppColors.divider,
                               ),
-                              value: isAssigned,
-                              activeColor: AppColors.primaryForest,
-                              onChanged: (checked) {
-                                setState(() {
-                                  if (checked == true) {
-                                    _selectedCourseIds.add(course.id);
-                                  } else {
-                                    _selectedCourseIds.remove(course.id);
-                                  }
-                                });
-                              },
-                            );
-                          },
-                        ),
-                      ),
+                              borderRadius: BorderRadius.circular(
+                                AppConstants.radiusMedium,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 20,
+                                  color: isDark
+                                      ? AppColors.darkTextSecondary
+                                      : AppColors.textSecondary,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'No courses found under the selected category stream(s).',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isDark
+                                          ? AppColors.darkTextSecondary
+                                          : AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+
+                        return Container(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: isDark
+                                  ? AppColors.darkBorder
+                                  : AppColors.divider,
+                            ),
+                            borderRadius: BorderRadius.circular(
+                              AppConstants.radiusMedium,
+                            ),
+                          ),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: displayedCourses.length,
+                            separatorBuilder: (_, _) =>
+                                const Divider(height: 1),
+                            itemBuilder: (context, index) {
+                              final course = displayedCourses[index];
+                              final isAssigned = _selectedCourseIds.contains(
+                                course.id,
+                              );
+                              return CheckboxListTile(
+                                dense: true,
+                                title: Text(
+                                  course.title,
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '${course.categoryName} • ${course.format.toUpperCase()}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark
+                                        ? AppColors.darkTextSecondary
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
+                                value: isAssigned,
+                                activeColor: AppColors.primaryForest,
+                                onChanged: (checked) {
+                                  setState(() {
+                                    if (checked == true) {
+                                      _selectedCourseIds.add(course.id);
+                                    } else {
+                                      _selectedCourseIds.remove(course.id);
+                                    }
+                                  });
+                                },
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
 
                     const SizedBox(height: 24),
                   ],
