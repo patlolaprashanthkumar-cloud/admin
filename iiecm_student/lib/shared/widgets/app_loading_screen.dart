@@ -31,28 +31,37 @@ class AppLoadingScreen extends StatelessWidget {
               const Spacer(flex: 2),
 
               // Institutional Emblem with Concentric Border Rings
-              Container(
-                width: 84,
-                height: 84,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? AppColors.darkSurfaceElevated
-                      : AppColors.forestSoft,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: AppColors.primaryNavy.withValues(
-                      alpha: isDark ? 0.4 : 0.2,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(AppConstants.radiusMd),
+                child: Image.asset(
+                  'assets/images/app_logo.png',
+                  width: 88,
+                  height: 88,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => Container(
+                    width: 84,
+                    height: 84,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? AppColors.darkSurfaceElevated
+                          : AppColors.forestSoft,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: AppColors.primaryNavy.withValues(
+                          alpha: isDark ? 0.4 : 0.2,
+                        ),
+                        width: 2.2,
+                      ),
                     ),
-                    width: 2.2,
-                  ),
-                ),
-                child: Center(
-                  child: Icon(
-                    Icons.school_rounded,
-                    size: 44,
-                    color: isDark
-                        ? AppColors.accentOrangeLight
-                        : AppColors.primaryNavy,
+                    child: Center(
+                      child: Icon(
+                        Icons.school_rounded,
+                        size: 44,
+                        color: isDark
+                            ? AppColors.accentOrangeLight
+                            : AppColors.primaryNavy,
+                      ),
+                    ),
                   ),
                 ),
               ),

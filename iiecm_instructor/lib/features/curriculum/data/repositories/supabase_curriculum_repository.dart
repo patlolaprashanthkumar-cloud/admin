@@ -138,6 +138,16 @@ class SupabaseCurriculumRepository {
           .single();
       return CourseLessonModel.fromJson(res);
     } catch (e) {
+      if (e.toString().contains('invalid input value for enum lesson_type')) {
+        final fallbackJson = lesson.toJson();
+        fallbackJson['type'] = 'reading';
+        final res = await _client
+            .from('course_lessons')
+            .insert(fallbackJson)
+            .select()
+            .single();
+        return CourseLessonModel.fromJson(res);
+      }
       developer.log('Error uploading lesson: $e');
       rethrow;
     }

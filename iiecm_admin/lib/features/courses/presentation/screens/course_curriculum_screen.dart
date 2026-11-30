@@ -115,7 +115,7 @@ class _CourseCurriculumScreenState
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        lesson.title,
+                        lesson.cleanDisplayTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -204,7 +204,7 @@ class _CourseCurriculumScreenState
                   children: [
                     Expanded(
                       child: Text(
-                        lesson.fileName ?? lesson.contentUrl!,
+                        lesson.cleanFileName ?? lesson.contentUrl!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -322,7 +322,7 @@ class _CourseCurriculumScreenState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          lesson.title,
+                          lesson.cleanDisplayTitle,
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w800,
@@ -1625,7 +1625,7 @@ class _CourseCurriculumScreenState
                                                       CrossAxisAlignment.start,
                                                   children: [
                                                     Text(
-                                                      lesson.title,
+                                                      lesson.cleanDisplayTitle,
                                                       style: TextStyle(
                                                         fontSize: 13,
                                                         fontWeight:
@@ -1735,7 +1735,7 @@ class _CourseCurriculumScreenState
                                                               Text(
                                                                 lesson.isImage
                                                                     ? 'Preview'
-                                                                    : (lesson.fileName ??
+                                                                    : (lesson.cleanFileName ??
                                                                           'Link'),
                                                                 maxLines: 1,
                                                                 overflow:

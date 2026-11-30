@@ -533,28 +533,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   children: [
                     // Institutional Emblem / Brand Header
                     Center(
-                      child: Container(
-                        width: 76,
-                        height: 76,
-                        decoration: BoxDecoration(
-                          color: isDark
-                              ? AppColors.darkSurfaceElevated
-                              : AppColors.forestSoft,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: AppColors.primaryNavy.withValues(
-                              alpha: isDark ? 0.4 : 0.2,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(AppConstants.radiusMd),
+                        child: Image.asset(
+                          'assets/images/app_logo.png',
+                          width: 80,
+                          height: 80,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => Container(
+                            width: 76,
+                            height: 76,
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.darkSurfaceElevated
+                                  : AppColors.forestSoft,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.primaryNavy.withValues(
+                                  alpha: isDark ? 0.4 : 0.2,
+                                ),
+                                width: 2,
+                              ),
                             ),
-                            width: 2,
-                          ),
-                        ),
-                        child: Center(
-                          child: Icon(
-                            Icons.school_rounded,
-                            size: 38,
-                            color: isDark
-                                ? AppColors.accentOrangeLight
-                                : AppColors.primaryNavy,
+                            child: Center(
+                              child: Icon(
+                                Icons.school_rounded,
+                                size: 38,
+                                color: isDark
+                                    ? AppColors.accentOrangeLight
+                                    : AppColors.primaryNavy,
+                              ),
+                            ),
                           ),
                         ),
                       ),

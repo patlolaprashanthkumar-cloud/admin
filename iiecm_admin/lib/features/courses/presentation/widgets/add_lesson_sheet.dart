@@ -1,3 +1,7 @@
+import 'dart:developer' as developer;
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/youtube_helper.dart';
+import '../../data/services/curriculum_storage_service.dart';
 import '../../domain/models/course_lesson.dart';
 import '../providers/courses_provider.dart';
 
@@ -60,6 +65,10 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
   String? _previewThumbnailUrl;
   String? _previewVideoId;
   bool _isSubmitting = false;
+
+  PlatformFile? _selectedFile;
+  Uint8List? _selectedFileBytes;
+  int _selectedFileSize = 0;
 
   bool get isEditing => widget.existingLesson != null;
 
@@ -208,6 +217,132 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
     }
   }
 
+  void _clearSelectedFile() {
+    setState(() {
+      _selectedFile = null;
+      _selectedFileBytes = null;
+      _selectedFileSize = 0;
+    });
+  }
+
+  String _formatFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+  }
+
+  void _autoDetectTypeFromExtension(String fileName) {
+    final lower = fileName.toLowerCase();
+    if (lower.endsWith('.mp4') ||
+        lower.endsWith('.webm') ||
+        lower.endsWith('.mov') ||
+        lower.endsWith('.mkv') ||
+        lower.endsWith('.avi')) {
+      if (_type != 'video') setState(() => _type = 'video');
+    } else if (lower.endsWith('.pdf')) {
+      if (_type != 'pdf') setState(() => _type = 'pdf');
+    } else if (lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.gif') ||
+        lower.endsWith('.svg')) {
+      if (_type != 'image') setState(() => _type = 'image');
+    } else if (lower.endsWith('.zip') ||
+        lower.endsWith('.rar') ||
+        lower.endsWith('.doc') ||
+        lower.endsWith('.docx') ||
+        lower.endsWith('.ppt') ||
+        lower.endsWith('.pptx') ||
+        lower.endsWith('.xls') ||
+        lower.endsWith('.xlsx')) {
+      if (_type != 'file') setState(() => _type = 'file');
+    }
+  }
+
+  Future<void> _pickDeviceMedia() async {
+    try {
+      FileType fileType;
+      List<String>? allowedExtensions;
+
+      switch (_type) {
+        case 'video':
+          fileType = FileType.video;
+          break;
+        case 'pdf':
+          fileType = FileType.custom;
+          allowedExtensions = ['pdf'];
+          break;
+        case 'image':
+          fileType = FileType.image;
+          break;
+        case 'file':
+        default:
+          fileType = FileType.any;
+          break;
+      }
+
+      final file = await FilePicker.pickFile(
+        type: fileType,
+        allowedExtensions: allowedExtensions,
+      );
+
+      if (file != null) {
+        Uint8List? bytes;
+        try {
+          bytes = await file.readAsBytes();
+        } catch (e) {
+          if (file.path != null && file.path!.isNotEmpty) {
+            try {
+              bytes = await File(file.path!).readAsBytes();
+            } catch (_) {}
+          }
+        }
+
+        final length =
+            file.lengthSync() ?? (await file.length()) ?? (bytes?.length ?? 0);
+
+        setState(() {
+          _selectedFile = file;
+          _selectedFileBytes = bytes;
+          _selectedFileSize = length;
+        });
+
+        _autoDetectTypeFromExtension(file.name);
+
+        if (_titleController.text.trim().isEmpty) {
+          final cleanTitle =
+              CurriculumStorageService.cleanTitleFromFileName(file.name);
+          _titleController.text = cleanTitle;
+        }
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Selected "${CurriculumStorageService.cleanFileName(file.name)}" (${_formatFileSize(length)})',
+              ),
+              duration: const Duration(seconds: 2),
+              backgroundColor: AppColors.primaryNavy,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error selecting file: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    }
+  }
+
   String? _extractFileName(String url) {
     if (url.trim().isEmpty) return null;
     try {
@@ -229,16 +364,52 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
       final duration = int.tryParse(_durationController.text.trim()) ?? 0;
       final order = int.tryParse(_orderController.text.trim()) ?? 1;
 
+      String? contentUrl = _contentUrlController.text.trim().isNotEmpty
+          ? _contentUrlController.text.trim()
+          : null;
+
+      // If user selected a file from device, upload it to storage
+      if (_selectedFile != null) {
+        Uint8List? bytes = _selectedFileBytes;
+        if (bytes == null &&
+            _selectedFile!.path != null &&
+            _selectedFile!.path!.isNotEmpty) {
+          try {
+            bytes = await File(_selectedFile!.path!).readAsBytes();
+          } catch (e) {
+            developer.log('Error reading file bytes: $e', name: 'AddLessonSheet');
+          }
+        }
+
+        if (bytes != null && bytes.isNotEmpty) {
+          contentUrl = await CurriculumStorageService.uploadMedia(
+            bytes: bytes,
+            fileName: _selectedFile!.name,
+          );
+        }
+      }
+
+      var finalTitle = _titleController.text.trim();
+      if (finalTitle.isEmpty) {
+        if (_selectedFile != null) {
+          finalTitle =
+              CurriculumStorageService.cleanTitleFromFileName(_selectedFile!.name);
+        } else if (contentUrl != null) {
+          finalTitle =
+              CurriculumStorageService.cleanTitleFromFileName(contentUrl);
+        } else {
+          finalTitle = 'Curriculum Item';
+        }
+      }
+
       final lesson = CourseLesson(
         id: widget.existingLesson?.id ?? '',
         moduleId: widget.moduleId,
-        title: _titleController.text.trim(),
+        title: finalTitle,
         durationMinutes: duration,
         type: _type,
         orderIndex: order,
-        contentUrl: _contentUrlController.text.trim().isNotEmpty
-            ? _contentUrlController.text.trim()
-            : null,
+        contentUrl: contentUrl,
         createdAt: widget.existingLesson?.createdAt ?? DateTime.now(),
       );
 
@@ -427,6 +598,220 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
     );
   }
 
+  Widget _buildDeviceMediaPicker(bool isDark) {
+    if (_selectedFile != null) {
+      final cleanName =
+          CurriculumStorageService.cleanFileName(_selectedFile!.name);
+      final sizeStr = _formatFileSize(_selectedFileSize);
+
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isDark
+              ? AppColors.darkSurfaceContainerLow
+              : AppColors.forestSoft,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: AppColors.primaryNavy.withValues(alpha: 0.35),
+            width: 1.2,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryNavy,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.check_circle_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        cleanName,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? Colors.white : AppColors.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color:
+                                  AppColors.primaryNavy.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              sizeStr,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryNavy,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            'Selected from device',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: isDark
+                                  ? AppColors.darkTextSecondary
+                                  : AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  tooltip: 'Remove selected file',
+                  onPressed: _clearSelectedFile,
+                  color: isDark
+                      ? AppColors.darkTextSecondary
+                      : AppColors.textSecondary,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _pickDeviceMedia,
+                  icon: const Icon(Icons.sync_rounded, size: 14),
+                  label: const Text(
+                    'Change File',
+                    style: TextStyle(fontSize: 11),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: AppColors.primaryNavy,
+                    side: BorderSide(
+                      color: AppColors.primaryNavy.withValues(alpha: 0.4),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: _pickDeviceMedia,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        decoration: BoxDecoration(
+          color: isDark
+              ? AppColors.darkSurfaceContainerLow
+              : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: isDark ? AppColors.darkBorder : AppColors.borderNeutral,
+            width: 1.2,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppColors.primaryNavy.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                Icons.folder_open_rounded,
+                color: AppColors.primaryNavy,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Select File from Device',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Upload video, PDF, clinical image, or document directly',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: isDark
+                          ? AppColors.darkTextSecondary
+                          : AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.primaryNavy,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.file_upload_outlined,
+                    color: Colors.white,
+                    size: 14,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'Browse',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -552,12 +937,15 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
                     .copyWith(scrollbars: false),
                 child: Form(
                   key: _formKey,
-                  child: ListView(
+                  child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 20,
                       vertical: 18,
                     ),
-                    children: [
+                    physics: const ClampingScrollPhysics(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                       // SECTION 1: Content Format
                       _buildSectionHeader(
                         icon: Icons.category_outlined,
@@ -613,69 +1001,149 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
                       ),
                       const SizedBox(height: 16),
 
-                      // Detailed Type Dropdown & Duration
+                      // Detailed Type Dropdown
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: _type,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isDark
+                              ? Colors.white
+                              : AppColors.textPrimary,
+                        ),
+                        dropdownColor: isDark
+                            ? AppColors.darkSurface
+                            : AppColors.cardWhite,
+                        decoration: _inputDecoration(
+                          labelText: 'Activity Type',
+                          hintText: 'Select type',
+                          prefixIcon: Icons.category_outlined,
+                          isDark: isDark,
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'video',
+                            child: Text(
+                              'Video Lecture / Stream',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'pdf',
+                            child: Text(
+                              'PDF Document / Slides',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'image',
+                            child: Text(
+                              'Clinical Image / Diagram',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'file',
+                            child: Text(
+                              'File Attachment (Any Type)',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'reading',
+                            child: Text(
+                              'Clinical Reading / Notes',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'quiz',
+                            child: Text(
+                              'Checkpoint Quiz',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'assignment',
+                            child: Text(
+                              'Practical Assignment',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                        ],
+                        onChanged: (val) {
+                          if (val != null) {
+                            setState(() => _type = val);
+                            _updatePreview();
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 22),
+
+                      // SECTION 2: Item Metadata
+                      _buildSectionHeader(
+                        icon: Icons.badge_outlined,
+                        title: 'Item Specifications',
+                        subtitle: 'Curriculum title, display sequence & duration',
+                        isDark: isDark,
+                      ),
+
+                      // Title
+                      TextFormField(
+                        controller: _titleController,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          color: isDark ? Colors.white : AppColors.textPrimary,
+                        ),
+                        decoration: _inputDecoration(
+                          labelText: 'Item Title *',
+                          hintText: _getTitleHintForType(_type),
+                          prefixIcon: Icons.title_rounded,
+                          isDark: isDark,
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Please enter title'
+                            : null,
+                      ),
+                      const SizedBox(height: 16),
+
+                      // Display Order & Duration
                       Row(
                         children: [
                           Expanded(
-                            flex: 3,
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _type,
+                            child: TextFormField(
+                              controller: _orderController,
+                              keyboardType: TextInputType.number,
                               style: TextStyle(
-                                fontSize: 13,
-                                color: isDark
-                                    ? Colors.white
-                                    : AppColors.textPrimary,
+                                fontSize: 13.5,
+                                color: isDark ? Colors.white : AppColors.textPrimary,
                               ),
-                              dropdownColor: isDark
-                                  ? AppColors.darkSurface
-                                  : AppColors.cardWhite,
                               decoration: _inputDecoration(
-                                labelText: 'Activity Type',
-                                hintText: 'Select type',
-                                prefixIcon: Icons.category_outlined,
+                                labelText: 'Display Order *',
+                                hintText: '1',
+                                prefixIcon: Icons.format_list_numbered_rounded,
                                 isDark: isDark,
                               ),
-                              items: const [
-                                DropdownMenuItem(
-                                  value: 'video',
-                                  child: Text('Video Lecture / Stream'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'pdf',
-                                  child: Text('PDF Document / Slides'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'image',
-                                  child: Text('Clinical Image / Diagram'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'file',
-                                  child: Text('File Attachment (Any Type)'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'reading',
-                                  child: Text('Clinical Reading / Notes'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'quiz',
-                                  child: Text('Checkpoint Quiz'),
-                                ),
-                                DropdownMenuItem(
-                                  value: 'assignment',
-                                  child: Text('Practical Assignment'),
-                                ),
-                              ],
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _type = val);
-                                  _updatePreview();
+                              validator: (v) {
+                                if (v == null || v.trim().isEmpty) {
+                                  return 'Required';
                                 }
+                                if (int.tryParse(v) == null) {
+                                  return 'Must be a number';
+                                }
+                                return null;
                               },
                             ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            flex: 2,
                             child: TextFormField(
                               controller: _durationController,
                               keyboardType: TextInputType.number,
@@ -705,67 +1173,55 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
                       ),
                       const SizedBox(height: 22),
 
-                      // SECTION 2: Item Metadata
+                      // SECTION 3: Device Media & Resource Link
                       _buildSectionHeader(
-                        icon: Icons.badge_outlined,
-                        title: 'Item Specifications',
-                        subtitle: 'Curriculum title and syllabus ordering',
-                        isDark: isDark,
-                      ),
-
-                      // Title
-                      TextFormField(
-                        controller: _titleController,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: isDark ? Colors.white : AppColors.textPrimary,
-                        ),
-                        decoration: _inputDecoration(
-                          labelText: 'Item Title *',
-                          hintText: _getTitleHintForType(_type),
-                          prefixIcon: Icons.title_rounded,
-                          isDark: isDark,
-                        ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Please enter title'
-                            : null,
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Display Order
-                      TextFormField(
-                        controller: _orderController,
-                        keyboardType: TextInputType.number,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          color: isDark ? Colors.white : AppColors.textPrimary,
-                        ),
-                        decoration: _inputDecoration(
-                          labelText: 'Display Order *',
-                          hintText: '1',
-                          prefixIcon: Icons.format_list_numbered_rounded,
-                          isDark: isDark,
-                        ),
-                        validator: (v) {
-                          if (v == null || v.trim().isEmpty) {
-                            return 'Required';
-                          }
-                          if (int.tryParse(v) == null) {
-                            return 'Must be a number';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 22),
-
-                      // SECTION 3: Media & Storage Resource Link
-                      _buildSectionHeader(
-                        icon: Icons.link_rounded,
-                        title: 'Media & Resource Link',
+                        icon: Icons.cloud_upload_outlined,
+                        title: 'Media & File Upload',
                         subtitle:
-                            'Attached file, direct stream or reference URL',
+                            'Select from device storage or enter a resource link',
                         isDark: isDark,
                       ),
+
+                      // Device Media Picker Widget
+                      _buildDeviceMediaPicker(isDark),
+
+                      const SizedBox(height: 14),
+
+                      // OR Divider
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Divider(
+                              color: isDark
+                                  ? AppColors.darkBorder
+                                  : AppColors.borderNeutral,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Text(
+                              'OR ENTER WEB LINK',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Divider(
+                              color: isDark
+                                  ? AppColors.darkBorder
+                                  : AppColors.borderNeutral,
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 14),
 
                       // Content URL / File Link
                       TextFormField(
@@ -793,6 +1249,9 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
                           ),
                         ),
                         validator: (v) {
+                          // If device file is selected, URL is optional
+                          if (_selectedFile != null) return null;
+
                           if ([
                             'video',
                             'pdf',
@@ -800,7 +1259,7 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
                             'file',
                           ].contains(_type)) {
                             if (v == null || v.trim().isEmpty) {
-                              return 'Please enter a URL or file link';
+                              return 'Please select a file from device or enter a link';
                             }
                             final uri = Uri.tryParse(v.trim());
                             if (uri == null || !uri.hasScheme) {
@@ -1206,6 +1665,7 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
                 ),
               ),
             ),
+          ),
 
             // Sticky Bottom Actions
             SafeArea(
@@ -1355,13 +1815,13 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
   String _getUrlLabelForType(String type) {
     switch (type) {
       case 'video':
-        return 'Video URL (YouTube or Direct Video Stream) *';
+        return 'Video URL (YouTube or Direct Video Stream)';
       case 'pdf':
-        return 'PDF Document URL / Supabase Link *';
+        return 'PDF Document / Resource Link';
       case 'image':
-        return 'Image URL (PNG, JPG, WebP, SVG) *';
+        return 'Image URL (PNG, JPG, WebP, SVG)';
       case 'file':
-        return 'File URL / Download Link (ZIP, DOC, Any) *';
+        return 'File URL / Download Link (ZIP, DOC, Any)';
       case 'reading':
         return 'Reading URL / Clinical Article Link';
       case 'quiz':
@@ -1369,7 +1829,7 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
       case 'assignment':
         return 'Assignment URL / Resource Link';
       default:
-        return 'Content URL / Resource Link *';
+        return 'Content URL / Resource Link';
     }
   }
 
@@ -1378,7 +1838,7 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
       case 'video':
         return 'https://www.youtube.com/watch?... or https://domain.com/video.mp4';
       case 'pdf':
-        return 'https://domain.com/handbook.pdf or storage link';
+        return 'https://domain.com/handbook.pdf or document link';
       case 'image':
         return 'https://domain.com/diagram.png or clinical image URL';
       case 'file':
@@ -1391,13 +1851,13 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
   String _getInfoTextForType(String type) {
     switch (type) {
       case 'video':
-        return 'Paste a YouTube video link (watch, youtu.be, shorts) or direct MP4 stream URL. Thumbnails are automatically retrieved.';
+        return 'Select a video file from your device, or paste a YouTube / direct MP4 video link. Thumbnails are automatically generated.';
       case 'pdf':
-        return 'Paste any public PDF URL or Supabase storage document link. Trainees can view or download the PDF.';
+        return 'Select a PDF from your device, or paste any public PDF document link. Trainees can view or download the PDF.';
       case 'image':
-        return 'Paste any image URL (PNG, JPG, WebP, SVG). Real-time image previews and zoom are supported.';
+        return 'Select an image from your device (PNG, JPG, WebP, SVG), or paste an image URL. Full zoom previews are supported.';
       case 'file':
-        return 'Paste any downloadable file attachment URL (ZIP, DOCX, PPTX, XLSX, etc.).';
+        return 'Select any file from your device (ZIP, DOCX, PPTX, XLSX), or enter a downloadable file link.';
       case 'reading':
         return 'Enter a link to a clinical guide, journal article, or reading reference.';
       case 'quiz':
@@ -1405,7 +1865,7 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
       case 'assignment':
         return 'Enter a practical clinical assignment or case submission resource URL.';
       default:
-        return 'Paste any valid content URL.';
+        return 'Select a file from your device or paste a valid content URL.';
     }
   }
 }

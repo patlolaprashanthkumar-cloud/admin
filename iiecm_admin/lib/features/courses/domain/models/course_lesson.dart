@@ -63,6 +63,95 @@ class CourseLesson {
     return null;
   }
 
+  /// Extracts clean filename from contentUrl, stripping timestamps and UUIDs
+  String? get cleanFileName {
+    final raw = fileName;
+    if (raw == null || raw.trim().isEmpty) return null;
+
+    var name = raw.trim();
+    final queryIdx = name.indexOf('?');
+    if (queryIdx != -1) {
+      name = name.substring(0, queryIdx);
+    }
+    try {
+      name = Uri.decodeComponent(name);
+    } catch (_) {}
+
+    name = name.replaceFirst(RegExp(r'^\d{10,14}_'), '');
+    name = name.replaceFirst(
+      RegExp(r'^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}_'),
+      '',
+    );
+    return name.isNotEmpty ? name : null;
+  }
+
+  /// Sanitized human-readable title without raw URL or storage links.
+  /// If the title was set to a Supabase link or raw URL, it cleans it into a title.
+  String get cleanDisplayTitle {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return 'Untitled Lesson';
+
+    if (trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://') ||
+        trimmed.contains('supabase.co/storage')) {
+      return _cleanTitleFromRaw(trimmed);
+    }
+
+    if (RegExp(r'^\d{10,14}_').hasMatch(trimmed) ||
+        RegExp(r'^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}_')
+            .hasMatch(trimmed)) {
+      return _cleanTitleFromRaw(trimmed);
+    }
+
+    return trimmed;
+  }
+
+  static String _cleanTitleFromRaw(String raw) {
+    var name = raw.trim();
+    if (name.startsWith('http://') || name.startsWith('https://')) {
+      try {
+        final uri = Uri.parse(name);
+        if (uri.pathSegments.isNotEmpty) {
+          name = Uri.decodeComponent(uri.pathSegments.last);
+        }
+      } catch (_) {}
+    }
+
+    final queryIdx = name.indexOf('?');
+    if (queryIdx != -1) {
+      name = name.substring(0, queryIdx);
+    }
+
+    try {
+      name = Uri.decodeComponent(name);
+    } catch (_) {}
+
+    name = name.replaceFirst(RegExp(r'^\d{10,14}_'), '');
+    name = name.replaceFirst(
+      RegExp(r'^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}_'),
+      '',
+    );
+
+    final dotIdx = name.lastIndexOf('.');
+    if (dotIdx != -1 && dotIdx > 0) {
+      name = name.substring(0, dotIdx);
+    }
+
+    name = name.replaceAll(RegExp(r'[-_.]+'), ' ').trim();
+    if (name.isEmpty) return 'Curriculum Lesson';
+
+    final words = name.split(RegExp(r'\s+'));
+    final capitalized = words.map((w) {
+      if (w.isEmpty) return '';
+      if (w.length <= 4 && w == w.toUpperCase() && RegExp(r'^[A-Z0-9]+$').hasMatch(w)) {
+        return w;
+      }
+      return w[0].toUpperCase() + (w.length > 1 ? w.substring(1).toLowerCase() : '');
+    }).join(' ');
+
+    return capitalized.isNotEmpty ? capitalized : 'Curriculum Lesson';
+  }
+
   /// Formatted type display label for UI
   String get typeDisplayLabel {
     switch (type.toLowerCase()) {
