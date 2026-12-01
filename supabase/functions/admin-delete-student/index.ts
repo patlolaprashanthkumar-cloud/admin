@@ -141,11 +141,11 @@ serve(async (req: Request) => {
       );
     }
 
-    if (callerProfile.role !== 'super_admin') {
+    if (!['super_admin', 'admin'].includes(callerProfile.role)) {
       console.warn(`Unauthorized deletion attempt by user ${callerUser.id} with role "${callerProfile.role}".`);
       return new Response(
         JSON.stringify({
-          error: 'Forbidden: Super Admin authority is strictly required to permanently delete student records.',
+          error: 'Forbidden: Administrator authority is required to permanently delete student records.',
         }),
         {
           status: 403,

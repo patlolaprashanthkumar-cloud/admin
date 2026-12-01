@@ -1396,6 +1396,106 @@ class StudentProfileScreen extends ConsumerWidget {
             ),
             onTap: () => context.push('/notifications'),
           ),
+          Divider(
+            height: 12,
+            color: isDark ? AppColors.darkBorder : AppColors.borderSubtle,
+          ),
+
+          // Student FAQ & Help Center
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? AppColors.darkSurfaceElevated
+                    : AppColors.forestSoft,
+                borderRadius: BorderRadius.circular(AppConstants.radiusSm),
+              ),
+              child: const Icon(
+                Icons.help_outline_rounded,
+                color: AppColors.primaryNavy,
+                size: 18,
+              ),
+            ),
+            title: Text(
+              'Student FAQ & Help Center',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+                color: isDark
+                    ? AppColors.darkTextPrimary
+                    : AppColors.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              'Common questions on courses, classes, exams & fees',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: isDark
+                    ? AppColors.darkTextSecondary
+                    : AppColors.textSecondary,
+              ),
+            ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: isDark
+                  ? AppColors.darkTextSecondary
+                  : AppColors.textSecondary,
+            ),
+            onTap: () => context.push('/faq'),
+          ),
+          Divider(
+            height: 12,
+            color: isDark ? AppColors.darkBorder : AppColors.borderSubtle,
+          ),
+
+          // Student AI Assistant
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF6B21A8).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppConstants.radiusSm),
+              ),
+              child: const Icon(
+                Icons.auto_awesome_rounded,
+                color: Color(0xFF6B21A8),
+                size: 18,
+              ),
+            ),
+            title: Text(
+              'AI Learning Assistant',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+                color: isDark
+                    ? AppColors.darkTextPrimary
+                    : AppColors.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              'Ask AI about your schedule, courses, assignments & fees',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: isDark
+                    ? AppColors.darkTextSecondary
+                    : AppColors.textSecondary,
+              ),
+            ),
+            trailing: Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: isDark
+                  ? AppColors.darkTextSecondary
+                  : AppColors.textSecondary,
+            ),
+            onTap: () => context.push('/ai-assistant'),
+          ),
         ],
       ),
     );

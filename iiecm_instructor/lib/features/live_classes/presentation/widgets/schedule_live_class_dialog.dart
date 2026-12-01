@@ -180,12 +180,25 @@ class _ScheduleLiveClassDialogState extends ConsumerState<ScheduleLiveClassDialo
 
               TextFormField(
                 controller: _linkController,
+                keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'Live Session Meeting Link *',
-                  hintText: 'https://zoom.us/j/... or Google Meet',
+                  labelText: 'Class Link *',
+                  hintText: 'https://zoom.us/j/... or Google Meet link',
                   prefixIcon: Icon(Icons.link),
                 ),
-                validator: (v) => v == null || v.trim().isEmpty ? 'Meeting link required' : null,
+                validator: (v) {
+                  final text = v?.trim() ?? '';
+                  if (text.isEmpty) {
+                    return 'Class link is required';
+                  }
+                  final uri = Uri.tryParse(text);
+                  if (uri == null ||
+                      !(uri.scheme == 'http' || uri.scheme == 'https') ||
+                      uri.host.isEmpty) {
+                    return 'Enter a valid class link (e.g. https://...)';
+                  }
+                  return null;
+                },
               ),
               const SizedBox(height: 12),
 

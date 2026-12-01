@@ -252,7 +252,31 @@ class SupabaseCategoryRepository implements CategoryRepository {
   @override
   Future<void> deleteCategory(String id) async {
     final client = AppSupabase.client;
-    await client.from('course_categories').delete().eq('id', id);
+    try {
+      final res = await client.rpc(
+        'safe_delete_category',
+        params: {'p_category_id': id},
+      );
+      if (res is Map && res['success'] == false) {
+        throw Exception(
+          res['message']?.toString() ?? 'Failed to delete category.',
+        );
+      }
+      return;
+    } catch (rpcError) {
+      developer.log(
+        'safe_delete_category RPC fallback to direct delete for $id: $rpcError',
+        name: 'SupabaseCategoryRepository',
+      );
+      // Fallback: detach courses cleanly first, then delete category
+      try {
+        await client
+            .from('courses')
+            .update({'category_id': null, 'category_name': 'Uncategorized'})
+            .eq('category_id', id);
+      } catch (_) {}
+      await client.from('course_categories').delete().eq('id', id);
+    }
   }
 
   @override

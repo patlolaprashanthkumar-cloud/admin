@@ -154,14 +154,17 @@ class CoursesNotifier extends StateNotifier<CoursesState> {
     }
   }
 
-  Future<void> deleteCourse(String id) async {
+  Future<bool> deleteCourse(String id) async {
     try {
       await _repository.deleteCourse(id);
       state = state.copyWith(
         courses: state.courses.where((c) => c.id != id).toList(),
+        errorMessage: null,
       );
+      return true;
     } catch (e) {
       state = state.copyWith(errorMessage: e.toString());
+      return false;
     }
   }
 }

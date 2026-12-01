@@ -227,6 +227,7 @@ class _CreateClassSheetState extends ConsumerState<CreateClassSheet> {
           liveClass.id,
           liveClass.scheduledAt,
           liveClass.durationMinutes,
+          meetingLink: liveClass.meetingLink,
         );
       } else {
         success = await notifier.createClass(
@@ -682,15 +683,28 @@ class _CreateClassSheetState extends ConsumerState<CreateClassSheet> {
 
                     const SizedBox(height: 16),
 
-                    // Meeting Link
+                    // Class Link (Mandatory)
                     TextFormField(
                       controller: _meetingLinkController,
                       keyboardType: TextInputType.url,
                       decoration: const InputDecoration(
-                        labelText: 'Meeting Link (Zoom / Google Meet)',
+                        labelText: 'Class Link *',
                         hintText: 'https://meet.google.com/abc-defg-hij',
                         prefixIcon: Icon(Icons.link_rounded),
                       ),
+                      validator: (v) {
+                        final text = v?.trim() ?? '';
+                        if (text.isEmpty) {
+                          return 'Class link is required';
+                        }
+                        final uri = Uri.tryParse(text);
+                        if (uri == null ||
+                            !(uri.scheme == 'http' || uri.scheme == 'https') ||
+                            uri.host.isEmpty) {
+                          return 'Please enter a valid class link (e.g. https://...)';
+                        }
+                        return null;
+                      },
                     ),
 
                     const SizedBox(height: 16),

@@ -21,6 +21,7 @@ import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
 import '../../features/faculty/presentation/screens/faculty_profile_screen.dart';
 import '../../features/faculty/presentation/screens/faculty_screen.dart';
 import '../../features/hubs/presentation/screens/more_hubs_screen.dart';
+import '../../features/notifications/presentation/screens/admin_notifications_screen.dart';
 import '../../features/payments/presentation/screens/payments_screen.dart';
 import '../../features/students/presentation/screens/add_student_wizard.dart';
 import '../../features/students/presentation/screens/student_profile_screen.dart';
@@ -39,6 +40,7 @@ class AppRoutes {
   static const String classes = '/classes';
   static const String assignments = '/assignments';
   static const String assessments = '/assessments';
+  static const String notifications = '/notifications';
   static const String login = '/login';
 }
 
@@ -199,6 +201,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           final id = state.pathParameters['id'] ?? '';
           return CourseCurriculumScreen(courseId: id);
         },
+      ),
+      GoRoute(
+        path: AppRoutes.notifications,
+        name: 'notifications',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const AdminNotificationsScreen(),
       ),
       // Stateful bottom navigation shell for authenticated admin tabs
       StatefulShellRoute.indexedStack(

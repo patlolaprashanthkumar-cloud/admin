@@ -243,15 +243,18 @@ class CategoryNotifier extends StateNotifier<CategoryState> {
     }
   }
 
-  Future<void> deleteCategory(String id) async {
+  Future<bool> deleteCategory(String id) async {
     try {
       await _repository.deleteCategory(id);
       state = state.copyWith(
         categories: state.categories.where((c) => c.id != id).toList(),
+        errorMessage: null,
       );
       _ref?.invalidate(dashboardStatsProvider);
+      return true;
     } catch (e) {
-      state = state.copyWith(errorMessage: e.toString());
+      state = state.copyWith(errorMessage: _formatErrorMessage(e));
+      return false;
     }
   }
 }

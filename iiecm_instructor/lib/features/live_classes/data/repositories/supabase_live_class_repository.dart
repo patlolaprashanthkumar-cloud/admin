@@ -28,7 +28,7 @@ class SupabaseLiveClassRepository {
     }
   }
 
-  /// Schedules a new live session with meeting link
+  /// Schedules a new live session with meeting link and notifies enrolled students
   Future<LiveClassModel> scheduleLiveClass(LiveClassModel session) async {
     try {
       final res = await _client
@@ -36,7 +36,28 @@ class SupabaseLiveClassRepository {
           .insert(session.toJson())
           .select()
           .single();
-      return LiveClassModel.fromJson(res);
+      final created = LiveClassModel.fromJson(res);
+
+      // Dispatch notification to enrolled students via secured RPC
+      try {
+        await _client.rpc(
+          'dispatch_course_notification',
+          params: {
+            'p_course_id': created.courseId,
+            'p_title': 'New Live Class: ${created.title}',
+            'p_message':
+                '${created.instructorName} scheduled a live session for ${created.courseName}. Join using the class link.',
+            'p_type': 'class',
+            'p_priority': 'high',
+            'p_action_url': created.meetingLink,
+            'p_include_instructor': false,
+          },
+        );
+      } catch (e) {
+        developer.log('Notification dispatch skipped: $e');
+      }
+
+      return created;
     } catch (e) {
       developer.log('Error scheduling live class: $e');
       rethrow;
@@ -70,13 +91,15 @@ class SupabaseLiveClassRepository {
   }) async {
     try {
       // 1. Update the live class record with the recording URL and mark as completed
-      await _client
+      final updated = await _client
           .from('live_classes')
           .update({
             'recording_url': recordingUrl.trim(),
             'status': 'completed',
           })
-          .eq('id', sessionId);
+          .eq('id', sessionId)
+          .select('course_id, title')
+          .maybeSingle();
 
       // 2. If target module is selected, add recorded lesson to curriculum
       if (targetModuleId != null && targetModuleId.isNotEmpty) {
@@ -93,6 +116,29 @@ class SupabaseLiveClassRepository {
         );
 
         await _client.from('course_lessons').insert(newLesson.toJson());
+      }
+
+      // 3. Notify enrolled students about published recording
+      final courseId = updated?['course_id']?.toString();
+      if (courseId != null && courseId.isNotEmpty) {
+        final titleText = sessionTitle?.isNotEmpty == true
+            ? sessionTitle!
+            : (updated?['title']?.toString() ?? 'Live Session');
+        try {
+          await _client.rpc(
+            'dispatch_course_notification',
+            params: {
+              'p_course_id': courseId,
+              'p_title': 'Class Recording Available: $titleText',
+              'p_message':
+                  'The recorded video for "$titleText" has been uploaded and is ready to watch.',
+              'p_type': 'course',
+              'p_priority': 'medium',
+              'p_action_url': '/courses/$courseId',
+              'p_include_instructor': false,
+            },
+          );
+        } catch (_) {}
       }
     } catch (e) {
       developer.log('Error uploading session recording: $e');

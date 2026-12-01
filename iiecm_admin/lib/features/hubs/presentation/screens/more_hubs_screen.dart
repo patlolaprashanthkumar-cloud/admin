@@ -70,7 +70,7 @@ class MoreHubsScreen extends StatelessWidget {
                 _buildSuiteCard(
                   context,
                   title: 'Assignments & Case Studies',
-                  description: 'Clinical deliverable prompts, student submissions tracking & grading workflow',
+                  description: 'Assignment prompts, student submissions tracking & grading workflow',
                   icon: Icons.assignment_outlined,
                   route: '/assignments',
                   theme: theme,

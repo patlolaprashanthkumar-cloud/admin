@@ -78,9 +78,26 @@ class CategoriesScreen extends ConsumerWidget {
     );
 
     if (confirmed == true) {
-      await ref
+      final ok = await ref
           .read(categoryNotifierProvider.notifier)
           .deleteCategory(category.id);
+      if (!context.mounted) return;
+      if (ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Category "${category.name}" deleted successfully.'),
+            backgroundColor: AppColors.primaryForest,
+          ),
+        );
+      } else {
+        final err = ref.read(categoryNotifierProvider).errorMessage;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(err ?? 'Failed to delete category "${category.name}".'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
     }
   }
 

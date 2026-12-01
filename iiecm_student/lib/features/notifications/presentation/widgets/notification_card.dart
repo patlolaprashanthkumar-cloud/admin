@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
@@ -86,9 +87,24 @@ class NotificationCard extends StatelessWidget {
         context.push(actionUrl);
         return;
       }
+      if (actionUrl.startsWith('http://') || actionUrl.startsWith('https://')) {
+        Clipboard.setData(ClipboardData(text: actionUrl));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Link copied: $actionUrl'),
+            backgroundColor: AppColors.primaryNavy,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
     }
     if (notification.type == NotificationType.payment) {
       context.push('/payments');
+    } else if (notification.type == NotificationType.course) {
+      context.push('/courses');
+    } else if (notification.type == NotificationType.liveClass) {
+      context.go('/');
     }
   }
 

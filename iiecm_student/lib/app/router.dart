@@ -20,6 +20,8 @@ import '../features/payments/presentation/screens/payments_screen.dart';
 import '../features/profile/presentation/student_profile_screen.dart';
 import '../features/results/presentation/screens/result_detail_screen.dart';
 import '../features/results/presentation/screens/results_screen.dart';
+import '../features/support/presentation/screens/student_ai_chat_screen.dart';
+import '../features/support/presentation/screens/student_faq_screen.dart';
 import '../shared/widgets/app_loading_screen.dart';
 
 final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>(
@@ -45,6 +47,8 @@ class AppRoutes {
   static const String notifications = '/notifications';
   static const String payments = '/payments';
   static const String paymentDetail = '/payments/:id';
+  static const String faq = '/faq';
+  static const String aiAssistant = '/ai-assistant';
 }
 
 /// Listenable that triggers GoRouter evaluation whenever AuthState changes
@@ -233,6 +237,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) =>
             PaymentDetailScreen(paymentId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: AppRoutes.faq,
+        name: 'faq',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const StudentFaqScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.aiAssistant,
+        name: 'ai_assistant',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const StudentAiChatScreen(),
       ),
     ],
   );

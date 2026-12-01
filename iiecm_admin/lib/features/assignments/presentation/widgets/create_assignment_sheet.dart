@@ -348,7 +348,7 @@ class _CreateAssignmentSheetState extends ConsumerState<CreateAssignmentSheet> {
                               ),
                               DropdownMenuItem(
                                 value: 'project',
-                                child: Text('Clinical Project'),
+                                child: Text('Project'),
                               ),
                             ],
                             onChanged: (val) {

@@ -36,6 +36,7 @@ abstract class ClassRepository {
     DateTime newScheduledAt,
     int newDuration, {
     bool notifyStudents = true,
+    String? meetingLink,
   });
 
   /// Update class status ('upcoming', 'live', 'completed', 'cancelled')

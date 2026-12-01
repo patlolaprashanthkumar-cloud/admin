@@ -144,6 +144,24 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Student FAQ',
+            icon: Icon(
+              Icons.help_outline_rounded,
+              color: isDark ? Colors.white : AppColors.textPrimary,
+              size: 22,
+            ),
+            onPressed: () => context.push('/faq'),
+          ),
+          IconButton(
+            tooltip: 'AI Assistant',
+            icon: const Icon(
+              Icons.auto_awesome_rounded,
+              color: Color(0xFF6B21A8),
+              size: 22,
+            ),
+            onPressed: () => context.push('/ai-assistant'),
+          ),
           // Notification Bell with unread badge counter
           Stack(
             alignment: Alignment.center,

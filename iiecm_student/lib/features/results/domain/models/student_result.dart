@@ -26,7 +26,7 @@ enum ResultType {
       case ResultType.quiz:
         return 'Quiz';
       case ResultType.assignment:
-        return 'Clinical Assignment';
+        return 'Assignment';
       case ResultType.project:
         return 'Practical Project';
       case ResultType.mcq:

@@ -1740,7 +1740,7 @@ class _AddLessonSheetState extends ConsumerState<AddLessonSheet> {
       case 'quiz':
         return 'Enter an assessment or interactive quiz URL.';
       case 'assignment':
-        return 'Enter a practical clinical assignment or case submission resource URL.';
+        return 'Enter an assignment or case submission resource URL.';
       default:
         return 'Select a file from your device or paste a valid content URL.';
     }

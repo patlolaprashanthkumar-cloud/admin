@@ -315,7 +315,7 @@ class _AssignmentsScreenState extends ConsumerState<AssignmentsScreen> {
                               ),
                               const SizedBox(width: 8),
                               _buildFilterChip(
-                                'Clinical Projects',
+                                'Projects',
                                 'project',
                                 state.selectedType,
                                 (t) {

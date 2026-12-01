@@ -235,11 +235,17 @@ class ClassNotifier extends StateNotifier<ClassState> {
   Future<bool> rescheduleClass(
     String id,
     DateTime newDate,
-    int duration,
-  ) async {
+    int duration, {
+    String? meetingLink,
+  }) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      final updated = await _repository.rescheduleClass(id, newDate, duration);
+      final updated = await _repository.rescheduleClass(
+        id,
+        newDate,
+        duration,
+        meetingLink: meetingLink,
+      );
       final updatedList =
           state.classList.map((c) => c.id == id ? updated : c).toList()
             ..sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));

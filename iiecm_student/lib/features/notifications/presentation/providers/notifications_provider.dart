@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../../../core/network/supabase_client.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/repositories/supabase_notifications_repository.dart';
 import '../../domain/models/student_notification.dart';
@@ -18,18 +20,53 @@ final notificationsNotifierProvider =
     StateNotifierProvider<NotificationsNotifier, NotificationsState>((ref) {
       final repository = ref.watch(notificationsRepositoryProvider);
       final authState = ref.watch(authNotifierProvider);
-      return NotificationsNotifier(repository, authState.student?.userId);
+      final authUserId = AppSupabase.isInitialized
+          ? AppSupabase.client.auth.currentUser?.id
+          : null;
+      final userId = (authUserId != null && authUserId.isNotEmpty)
+          ? authUserId
+          : authState.student?.userId;
+      return NotificationsNotifier(repository, userId);
     });
 
 class NotificationsNotifier extends StateNotifier<NotificationsState> {
   final NotificationsRepository _repository;
   final String? _userId;
+  sb.RealtimeChannel? _channel;
 
   NotificationsNotifier(this._repository, this._userId)
     : super(const NotificationsState()) {
     if (_userId != null && _userId.isNotEmpty) {
       loadNotifications();
+      _subscribeRealtime();
     }
+  }
+
+  void _subscribeRealtime() {
+    if (!AppSupabase.isInitialized || _userId == null || _userId.isEmpty) {
+      return;
+    }
+    try {
+      _channel = AppSupabase.client
+          .channel('student_notifications_$_userId')
+          .onPostgresChanges(
+            event: sb.PostgresChangeEvent.insert,
+            schema: 'public',
+            table: 'notifications',
+            callback: (_) => loadNotifications(isRefresh: true),
+          )
+          .subscribe();
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    try {
+      if (_channel != null && AppSupabase.isInitialized) {
+        AppSupabase.client.removeChannel(_channel!);
+      }
+    } catch (_) {}
+    super.dispose();
   }
 
   /// Fetches real notifications scoped to authenticated student session
@@ -75,7 +112,7 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
       ..add(notification.id);
     state = state.copyWith(localReadIds: updatedReadIds);
 
-    if (_userId != null && !notification.isBroadcast) {
+    if (_userId != null) {
       await _repository.markAsRead(
         notificationId: notification.id,
         userId: _userId,

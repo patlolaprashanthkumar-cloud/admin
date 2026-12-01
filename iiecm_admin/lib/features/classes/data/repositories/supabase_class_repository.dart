@@ -165,23 +165,44 @@ class SupabaseClassRepository implements ClassRepository {
         }
       }
 
-      // Notify students if enabled
+      // Notify enrolled students & assigned instructor if enabled
       if (notifyStudents) {
+        final notifTitle = 'New Class Scheduled: ${created.title}';
+        final notifMessage =
+            'Live session for ${created.courseName} scheduled on ${DateFormatter.formatDateTime(created.scheduledAt)} with ${created.instructorName}.';
         try {
-          await client.from('notifications').insert({
-            'title': 'New Class Scheduled: ${created.title}',
-            'message':
-                'Live session for ${created.courseName} scheduled on ${DateFormatter.formatDateTime(created.scheduledAt)} with ${created.instructorName}.',
-            'type': 'class',
-            'priority': 'high',
-            'read': false,
-            'action_url': created.meetingLink,
-          });
-        } catch (e) {
+          await client.rpc(
+            'dispatch_course_notification',
+            params: {
+              'p_course_id': created.courseId,
+              'p_title': notifTitle,
+              'p_message': notifMessage,
+              'p_type': 'class',
+              'p_priority': 'high',
+              'p_action_url': created.meetingLink,
+              'p_include_instructor': true,
+            },
+          );
+        } catch (rpcErr) {
           developer.log(
-            'Failed to dispatch notification: $e',
+            'dispatch_course_notification fallback: $rpcErr',
             name: 'SupabaseClassRepository',
           );
+          try {
+            await client.from('notifications').insert({
+              'title': notifTitle,
+              'message': notifMessage,
+              'type': 'class',
+              'priority': 'high',
+              'read': false,
+              'action_url': created.meetingLink,
+            });
+          } catch (e) {
+            developer.log(
+              'Failed to dispatch notification: $e',
+              name: 'SupabaseClassRepository',
+            );
+          }
         }
       }
 
@@ -218,17 +239,22 @@ class SupabaseClassRepository implements ClassRepository {
     DateTime newScheduledAt,
     int newDuration, {
     bool notifyStudents = true,
+    String? meetingLink,
   }) async {
     final client = AppSupabase.client;
 
     try {
+      final updates = <String, dynamic>{
+        'scheduled_at': newScheduledAt.toIso8601String(),
+        'duration_minutes': newDuration,
+        'status': 'upcoming',
+      };
+      if (meetingLink != null && meetingLink.trim().isNotEmpty) {
+        updates['meeting_link'] = meetingLink.trim();
+      }
       await client
           .from('live_classes')
-          .update({
-            'scheduled_at': newScheduledAt.toIso8601String(),
-            'duration_minutes': newDuration,
-            'status': 'upcoming',
-          })
+          .update(updates)
           .eq('id', id);
 
       final updated = await getClassById(id);
@@ -237,17 +263,34 @@ class SupabaseClassRepository implements ClassRepository {
       }
 
       if (notifyStudents) {
+        final notifTitle = 'Class Rescheduled: ${updated.title}';
+        final notifMessage =
+            'Live session for ${updated.courseName} has been rescheduled to ${DateFormatter.formatDateTime(newScheduledAt)}.';
         try {
-          await client.from('notifications').insert({
-            'title': 'Class Rescheduled: ${updated.title}',
-            'message':
-                'Live session for ${updated.courseName} has been rescheduled to ${DateFormatter.formatDateTime(newScheduledAt)}.',
-            'type': 'class',
-            'priority': 'high',
-            'read': false,
-            'action_url': updated.meetingLink,
-          });
-        } catch (_) {}
+          await client.rpc(
+            'dispatch_course_notification',
+            params: {
+              'p_course_id': updated.courseId,
+              'p_title': notifTitle,
+              'p_message': notifMessage,
+              'p_type': 'class',
+              'p_priority': 'high',
+              'p_action_url': updated.meetingLink,
+              'p_include_instructor': true,
+            },
+          );
+        } catch (_) {
+          try {
+            await client.from('notifications').insert({
+              'title': notifTitle,
+              'message': notifMessage,
+              'type': 'class',
+              'priority': 'high',
+              'read': false,
+              'action_url': updated.meetingLink,
+            });
+          } catch (_) {}
+        }
       }
 
       return updated;

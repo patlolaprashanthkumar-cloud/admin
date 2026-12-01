@@ -227,10 +227,18 @@ class SupabaseCourseRepository implements CourseRepository {
   Future<void> deleteCourse(String id) async {
     final client = AppSupabase.client;
     try {
-      await client.from('courses').delete().eq('id', id);
+      final res = await client.rpc(
+        'safe_delete_course',
+        params: {'p_course_id': id},
+      );
+      if (res is Map && res['success'] == false) {
+        throw Exception(
+          res['message']?.toString() ?? 'Failed to delete course.',
+        );
+      }
     } catch (e) {
       developer.log(
-        'Error deleting course $id: $e',
+        'Error deleting course $id via safe_delete_course: $e',
         name: 'SupabaseCourseRepository',
       );
       rethrow;

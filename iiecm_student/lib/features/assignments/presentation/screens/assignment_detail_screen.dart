@@ -542,7 +542,7 @@ class _AssignmentDetailScreenState
                       ),
                       child: Text(
                         assignment.isProject
-                            ? 'CLINICAL PROJECT'
+                            ? 'PROJECT'
                             : assignment.type.toUpperCase(),
                         style: TextStyle(
                           fontSize: 10,
@@ -1024,7 +1024,7 @@ class _AssignmentDetailScreenState
                 Text(
                   assignment.isSubmitted
                       ? 'Update Submission'
-                      : 'Submit Clinical Deliverable',
+                      : 'Submit Assignment',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                     fontSize: 14,
@@ -1037,8 +1037,8 @@ class _AssignmentDetailScreenState
 
             Text(
               assignment.isSubmitted
-                  ? 'You can revise your case response before final faculty evaluation:'
-                  : 'Provide your clinical case summary, discussion, and solutions below:',
+                  ? 'You can revise your response before final faculty evaluation:'
+                  : 'Provide your assignment summary, discussion, and solutions below:',
               style: TextStyle(
                 fontSize: 12,
                 color: isDark
@@ -1062,7 +1062,7 @@ class _AssignmentDetailScreenState
                 return null;
               },
               decoration: InputDecoration(
-                hintText: 'Enter clinical observations, patient care analysis, or assignment write-up...',
+                hintText: 'Enter observations, analysis, or assignment write-up...',
                 hintStyle: TextStyle(
                   fontSize: 12.5,
                   color: isDark

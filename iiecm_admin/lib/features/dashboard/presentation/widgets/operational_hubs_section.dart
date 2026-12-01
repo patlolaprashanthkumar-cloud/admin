@@ -43,31 +43,13 @@ class OperationalHubsSection extends StatelessWidget {
         route: '/assessments',
       ),
       (
-        title: 'Clinical Assignments',
+        title: 'Assignments',
         subtitle: 'Cohort deliverables & evaluations',
         badge: 'Tasks',
         icon: Icons.assignment_outlined,
         color: AppColors.accentTerracotta,
         bgColor: AppColors.terracottaSoft,
         route: '/assignments',
-      ),
-      (
-        title: 'Curriculum Streams',
-        subtitle: '${stats.categoriesCount} Subject streams configured',
-        badge: '${stats.categoriesCount} Streams',
-        icon: Icons.category_rounded,
-        color: AppColors.primaryForest,
-        bgColor: AppColors.forestSoft,
-        route: '/categories',
-      ),
-      (
-        title: 'Campus Broadcasts',
-        subtitle: '${stats.unreadNotifications} Unread dispatches',
-        badge: '${stats.unreadNotifications} Notices',
-        icon: Icons.campaign_rounded,
-        color: AppColors.warning,
-        bgColor: const Color(0xFFFEF3C7),
-        route: '/hubs',
       ),
     ];
 
@@ -107,9 +89,9 @@ class OperationalHubsSection extends StatelessWidget {
                 color: AppColors.forestSoft,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Text(
-                '6 Suites',
-                style: TextStyle(
+              child: Text(
+                '${hubs.length} Suites',
+                style: const TextStyle(
                   color: AppColors.primaryForest,
                   fontWeight: FontWeight.w800,
                   fontSize: 11,

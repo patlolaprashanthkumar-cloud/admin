@@ -6,7 +6,10 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../dashboard/presentation/screens/instructor_dashboard_screen.dart';
 import '../../../categories/presentation/screens/instructor_categories_screen.dart';
 import '../../../live_classes/presentation/screens/live_classes_screen.dart';
+import '../../../notifications/presentation/providers/instructor_notifications_provider.dart';
+import '../../../notifications/presentation/screens/instructor_notifications_screen.dart';
 import '../../../students/presentation/screens/enrolled_students_screen.dart';
+import '../../../support/presentation/screens/instructor_support_hub_screen.dart';
 
 class InstructorMainScaffold extends ConsumerStatefulWidget {
   const InstructorMainScaffold({super.key});
@@ -19,17 +22,26 @@ class InstructorMainScaffold extends ConsumerStatefulWidget {
 class _InstructorMainScaffoldState extends ConsumerState<InstructorMainScaffold> {
   int _currentIndex = 0;
 
-  final List<Widget> _screens = const [
-    InstructorDashboardScreen(),
-    InstructorCategoriesScreen(),
-    LiveClassesScreen(),
-    EnrolledStudentsScreen(),
-  ];
+  void _switchTab(int index) {
+    setState(() {
+      _currentIndex = index;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authNotifierProvider);
     final instructor = authState.asData?.value;
+    final notifState = ref.watch(instructorNotificationsProvider);
+    final unreadCount = notifState.unreadCount;
+
+    final List<Widget> screens = [
+      const InstructorDashboardScreen(),
+      const InstructorCategoriesScreen(),
+      const LiveClassesScreen(),
+      const EnrolledStudentsScreen(),
+      InstructorSupportHubScreen(onSwitchTab: _switchTab),
+    ];
 
     return Scaffold(
       backgroundColor: AppColors.warmOffWhite,
@@ -56,6 +68,52 @@ class _InstructorMainScaffoldState extends ConsumerState<InstructorMainScaffold>
           ],
         ),
         actions: [
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Faculty Notifications',
+                icon: const Icon(
+                  Icons.notifications_outlined,
+                  color: AppColors.primaryNavy,
+                  size: 23,
+                ),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const InstructorNotificationsScreen(),
+                    ),
+                  );
+                },
+              ),
+              if (unreadCount > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: const BoxDecoration(
+                      color: AppColors.error,
+                      shape: BoxShape.circle,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 16,
+                      minHeight: 16,
+                    ),
+                    child: Center(
+                      child: Text(
+                        unreadCount > 99 ? '99+' : '$unreadCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           Container(
             margin: const EdgeInsets.symmetric(vertical: 8),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -113,15 +171,11 @@ class _InstructorMainScaffoldState extends ConsumerState<InstructorMainScaffold>
       ),
       body: IndexedStack(
         index: _currentIndex,
-        children: _screens,
+        children: screens,
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            _currentIndex = index;
-          });
-        },
+        onDestinationSelected: _switchTab,
         backgroundColor: AppColors.white,
         elevation: 4,
         indicatorColor: AppColors.primaryNavy.withValues(alpha: 0.1),
@@ -145,6 +199,11 @@ class _InstructorMainScaffoldState extends ConsumerState<InstructorMainScaffold>
             icon: Icon(Icons.people_alt_outlined),
             selectedIcon: Icon(Icons.people_alt_rounded, color: AppColors.primaryNavy),
             label: 'Students',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome_rounded, color: AppColors.forest),
+            label: 'Help & AI',
           ),
         ],
       ),

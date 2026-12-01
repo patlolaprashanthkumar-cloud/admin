@@ -88,7 +88,7 @@ class _AssignmentDetailScreenState
                   maxLines: 3,
                   decoration: const InputDecoration(
                     labelText: 'Faculty Feedback / Notes',
-                    hintText: 'Provide clinical critique and observations...',
+                    hintText: 'Provide assignment feedback and observations...',
                     alignLabelWithHint: true,
                   ),
                 ),

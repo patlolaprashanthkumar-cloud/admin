@@ -545,7 +545,7 @@ class ResultDetailScreen extends ConsumerWidget {
                     Text(
                       result.type.isAssessment
                           ? 'This digital transcript confirms the completion of ${result.answeredQuestionsCount ?? "all"} questions in accordance with IIECM examination protocols. Secure answer keys are safeguarded by the Examination Registry.'
-                          : 'This transcript confirms the evaluation of your submitted clinical assignment by the faculty examination board.',
+                          : 'This transcript confirms the evaluation of your submitted assignment by the faculty examination board.',
                       style: TextStyle(
                         fontSize: 11,
                         color: isDark

@@ -765,9 +765,10 @@ class _CourseCard extends ConsumerWidget {
                   } else if (val == 'curriculum') {
                     context.push('/courses/${course.id}/curriculum');
                   } else if (val == 'delete') {
+                    final scaffoldMessenger = ScaffoldMessenger.of(context);
                     showDialog(
                       context: context,
-                      builder: (context) => AlertDialog(
+                      builder: (dialogCtx) => AlertDialog(
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -776,20 +777,42 @@ class _CourseCard extends ConsumerWidget {
                           style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                         content: const Text(
-                          'Are you sure you want to permanently remove this course?',
+                          'Are you sure you want to permanently remove this course along with its curriculum and enrollments?',
                         ),
                         actions: [
                           TextButton(
-                            onPressed: () => Navigator.pop(context),
+                            onPressed: () => Navigator.pop(dialogCtx),
                             child: const Text('Cancel'),
                           ),
                           FilledButton(
                             style: FilledButton.styleFrom(
                               backgroundColor: AppColors.error,
                             ),
-                            onPressed: () {
-                              notifier.deleteCourse(course.id);
-                              Navigator.pop(context);
+                            onPressed: () async {
+                              Navigator.pop(dialogCtx);
+                              final ok = await notifier.deleteCourse(course.id);
+                              if (ok) {
+                                scaffoldMessenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Course "${course.title}" deleted successfully.',
+                                    ),
+                                    backgroundColor: AppColors.primaryForest,
+                                  ),
+                                );
+                              } else {
+                                final err = ref
+                                    .read(coursesNotifierProvider)
+                                    .errorMessage;
+                                scaffoldMessenger.showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      err ?? 'Failed to delete course.',
+                                    ),
+                                    backgroundColor: AppColors.error,
+                                  ),
+                                );
+                              }
                             },
                             child: const Text('Delete Course'),
                           ),

@@ -549,7 +549,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
           Text(
             hasSearch || hasFilter
                 ? 'Try adjusting your search criteria or clear the current active filter.'
-                : 'You have not completed any examinations or submitted clinical assignments yet.',
+                : 'You have not completed any examinations or submitted assignments yet.',
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 12.5,

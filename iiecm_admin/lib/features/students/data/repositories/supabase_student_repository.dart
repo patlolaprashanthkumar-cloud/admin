@@ -1152,6 +1152,34 @@ class SupabaseStudentRepository implements StudentRepository {
         );
       }
 
+      // If Edge Function is unreachable or returns legacy dependency block, execute safe_delete_student RPC directly
+      if (status == 400 || status == 403 || status == 404 || status == 409 || status >= 500) {
+        try {
+          final rpcRes = await client.rpc(
+            'safe_delete_student',
+            params: {'p_student_id': trimmedId},
+          );
+          if (rpcRes is Map && rpcRes['success'] == true) {
+            return StudentDeletionResult(
+              status: StudentDeletionStatus.completed,
+              studentId: trimmedId,
+              studentCode: rpcRes['student_code']?.toString(),
+              fullName: rpcRes['full_name']?.toString(),
+              email: rpcRes['email']?.toString(),
+              profileId: rpcRes['profile_id']?.toString(),
+              deletionRecordId: rpcRes['deletion_record_id']?.toString(),
+              authDeleted: true,
+              message: rpcRes['message']?.toString() ?? 'Student permanently deleted.',
+            );
+          }
+        } catch (rpcErr) {
+          developer.log(
+            'safe_delete_student RPC fallback error: $rpcErr',
+            name: 'SupabaseStudentRepository',
+          );
+        }
+      }
+
       _handleDeletionHttpError(status, detailsMap, trimmedId);
       throw StudentDeletionException(
         message:

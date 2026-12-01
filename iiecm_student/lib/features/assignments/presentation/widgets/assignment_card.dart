@@ -88,7 +88,7 @@ class AssignmentCard extends StatelessWidget {
                       ),
                     ),
 
-                    // Clinical Project Tag
+                    // Project Tag
                     if (assignment.isProject)
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -110,7 +110,7 @@ class AssignmentCard extends StatelessWidget {
                           ),
                         ),
                         child: const Text(
-                          'CLINICAL PROJECT',
+                          'PROJECT',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,

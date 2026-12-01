@@ -115,7 +115,7 @@ class StudentAssignment {
 
     return StudentAssignment(
       id: assessmentJson['id']?.toString() ?? '',
-      title: assessmentJson['title']?.toString() ?? 'Clinical Case Assignment',
+      title: assessmentJson['title']?.toString() ?? 'Assignment',
       description: assessmentJson['description']?.toString() ?? '',
       categoryId: assessmentJson['category_id']?.toString(),
       categoryName: assessmentJson['category_name']?.toString(),

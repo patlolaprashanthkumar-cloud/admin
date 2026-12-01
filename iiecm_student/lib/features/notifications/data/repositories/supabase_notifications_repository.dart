@@ -32,12 +32,50 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
           .select('*')
           .or('user_id.eq.$userId,user_id.is.null')
           .order('created_at', ascending: false)
+          .limit(100)
           .timeout(const Duration(seconds: 15));
 
+      // Load per-user broadcast read receipts if available
+      final Set<String> readBroadcastIds = {};
+      try {
+        final List<dynamic> reads = await _client
+            .from('notification_reads')
+            .select('notification_id')
+            .eq('user_id', userId)
+            .timeout(const Duration(seconds: 10));
+        for (final r in reads) {
+          final nid = (r as Map)['notification_id']?.toString();
+          if (nid != null && nid.isNotEmpty) readBroadcastIds.add(nid);
+        }
+      } catch (_) {
+        // Ignore if notification_reads migration has not yet been applied
+      }
+
       return response
-          .map(
-            (item) => StudentNotification.fromMap(item as Map<String, dynamic>),
-          )
+          .where((item) {
+            final map = item as Map<String, dynamic>;
+            final itemUserId = map['user_id']?.toString();
+            if (itemUserId == userId) return true;
+            // Filter broadcasts for student audience
+            final type = map['type']?.toString().toLowerCase() ?? 'system';
+            final targetRole = map['target_role']?.toString().toLowerCase();
+            if (type == 'instructor') return false;
+            if (targetRole != null &&
+                targetRole.isNotEmpty &&
+                targetRole != 'all' &&
+                targetRole != 'student') {
+              return false;
+            }
+            return true;
+          })
+          .map((item) {
+            final map = Map<String, dynamic>.from(item as Map<String, dynamic>);
+            final id = map['id']?.toString() ?? '';
+            if (readBroadcastIds.contains(id)) {
+              map['read'] = true;
+            }
+            return StudentNotification.fromMap(map);
+          })
           .toList();
     } on sb.PostgrestException catch (e) {
       developer.log(
@@ -74,8 +112,16 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
     }
 
     try {
-      // Only personal notifications (user_id = auth.uid()) can be updated by the student under RLS.
-      // Broadcast notifications (user_id IS NULL) cannot be written by students; they are tracked in local state.
+      try {
+        await _client
+            .rpc(
+              'mark_notification_read',
+              params: {'p_notification_id': notificationId},
+            )
+            .timeout(const Duration(seconds: 10));
+        return;
+      } catch (_) {}
+
       await _client
           .from('notifications')
           .update({'read': true})
@@ -105,6 +151,13 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
     }
 
     try {
+      try {
+        await _client
+            .rpc('mark_all_notifications_read')
+            .timeout(const Duration(seconds: 10));
+        return;
+      } catch (_) {}
+
       await _client
           .from('notifications')
           .update({'read': true})

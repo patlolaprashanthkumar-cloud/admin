@@ -1512,7 +1512,7 @@ class StudentProfileScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: const [
                           Text(
-                            'Critical Guardrails:',
+                            'Permanent Action Notice:',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w800,
@@ -1522,8 +1522,7 @@ class StudentProfileScreen extends ConsumerWidget {
                           SizedBox(height: 4),
                           Text(
                             '• This action is permanent and CANNOT be undone.\n'
-                            '• Protected financial ledgers (payments) and academic history (enrollments, examinations, submissions) strictly prevent deletion.\n'
-                            '• If eligible, all database records and Supabase Auth credentials will be permanently erased.',
+                            '• All student database records, course enrollments, lesson progress, and credentials will be permanently removed.',
                             style: TextStyle(fontSize: 12, height: 1.4),
                           ),
                         ],
@@ -1569,49 +1568,7 @@ class StudentProfileScreen extends ConsumerWidget {
                             dialogError = null;
                           });
 
-                          // 1. Optional Preflight Dependency Eligibility Check
-                          try {
-                            final preflight = await ref
-                                .read(studentRepositoryProvider)
-                                .checkStudentDeletionEligibility(student.id);
-
-                            if (preflight['is_eligible'] == false) {
-                              final reasons =
-                                  (preflight['reasons'] as List?)
-                                      ?.map((r) => r.toString())
-                                      .toList() ??
-                                  [
-                                    'Student is ineligible for permanent deletion due to existing dependencies.',
-                                  ];
-                              final counts = preflight['counts'] is Map
-                                  ? Map<String, dynamic>.from(
-                                      preflight['counts'] as Map,
-                                    )
-                                  : null;
-
-                              if (!dialogCtx.mounted) return;
-                              Navigator.pop(dialogCtx);
-
-                              if (context.mounted) {
-                                _showDependencyBlockedDialog(
-                                  context,
-                                  student,
-                                  StudentDeletionException(
-                                    message: reasons.join('\n• '),
-                                    statusCode: 409,
-                                    code: 'PROTECTED_DEPENDENCIES_EXIST',
-                                    studentId: student.id,
-                                    counts: counts,
-                                  ),
-                                );
-                              }
-                              return;
-                            }
-                          } catch (_) {
-                            // If preflight check encounters an issue, proceed to authoritative Edge Function.
-                          }
-
-                          // 2. Authoritative Administrative Deletion via Edge Function
+                          // Execute Authoritative Administrative Deletion
                           try {
                             final result = await ref
                                 .read(studentsNotifierProvider.notifier)

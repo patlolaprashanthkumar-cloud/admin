@@ -139,7 +139,7 @@ class DashboardScreen extends ConsumerWidget {
                   color: isDark ? Colors.white : AppColors.textPrimary,
                   size: 24,
                 ),
-                onPressed: () => context.push('/hubs'),
+                onPressed: () => context.push('/notifications'),
               ),
               if ((dashboardAsync.valueOrNull?.unreadNotifications ?? 0) > 0)
                 Positioned(
