@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/loading_view.dart';
+import '../../../assessments/presentation/providers/instructor_assessments_provider.dart';
+import '../../../assessments/presentation/screens/instructor_assessments_hub_screen.dart';
+import '../../../assessments/presentation/widgets/create_course_task_sheet.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../categories/presentation/providers/instructor_category_provider.dart';
 import '../../../live_classes/presentation/providers/live_class_provider.dart';
@@ -27,6 +30,7 @@ class InstructorDashboardScreen extends ConsumerWidget {
         ref.invalidate(assignedCategoriesProvider);
         ref.invalidate(instructorLiveClassesProvider);
         ref.invalidate(enrolledStudentsProvider);
+        ref.invalidate(instructorAllAssessmentsProvider);
       },
       child: ListView(
         padding: const EdgeInsets.all(20),
@@ -161,6 +165,78 @@ class InstructorDashboardScreen extends ConsumerWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 16),
+
+          // Assignments, Assessments & Exams Hub Card
+          AppCard(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const InstructorAssessmentsHubScreen(),
+                ),
+              );
+            },
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.accentTerracotta.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.assignment_turned_in_rounded,
+                    color: AppColors.accentTerracotta,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Assignments, Assessments & Exams',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14.5,
+                          color: AppColors.primaryNavy,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        ref.watch(instructorAllAssessmentsProvider).maybeWhen(
+                              data: (items) =>
+                                  '${items.length} active/scheduled across your courses',
+                              orElse: () =>
+                                  'Create course tasks & exams for Admin & students',
+                            ),
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonal(
+                  onPressed: () {
+                    CreateCourseTaskSheet.show(context);
+                  },
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('+ Add', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 24),
 

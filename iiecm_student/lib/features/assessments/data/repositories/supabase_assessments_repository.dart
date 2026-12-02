@@ -76,12 +76,12 @@ class SupabaseAssessmentsRepository implements AssessmentsRepository {
 
       if (assessmentIds.isEmpty) return [];
 
-      // 4. Fetch assessments (type mcq or quiz)
+      // 4. Fetch assessments (type mcq, quiz, or exam)
       final List<dynamic> assessmentRows = await _client
           .from('assessments')
           .select('*')
           .inFilter('id', assessmentIds.toList())
-          .inFilter('type', ['mcq', 'quiz'])
+          .inFilter('type', ['mcq', 'quiz', 'exam'])
           .order('scheduled_at', ascending: false)
           .timeout(const Duration(seconds: 10));
 

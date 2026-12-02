@@ -12,6 +12,37 @@ class SupabaseInstructorNotificationsRepository {
     if (!AppSupabase.isInitialized || userId.trim().isEmpty) return [];
 
     try {
+      // Determine courses accessible to this specific instructor via category assignments
+      final Set<String> assignedCourseIds = {};
+      try {
+        final instRow = await _client
+            .from('instructors')
+            .select('id')
+            .eq('profile_id', userId)
+            .maybeSingle();
+        final instId = instRow?['id']?.toString();
+        if (instId != null && instId.isNotEmpty) {
+          final List<dynamic> catRows = await _client
+              .from('instructor_categories')
+              .select('category_id')
+              .eq('instructor_id', instId);
+          final catIds = catRows
+              .map((r) => (r as Map)['category_id']?.toString() ?? '')
+              .where((id) => id.isNotEmpty)
+              .toList();
+          if (catIds.isNotEmpty) {
+            final List<dynamic> courseRows = await _client
+                .from('courses')
+                .select('id')
+                .inFilter('category_id', catIds);
+            for (final c in courseRows) {
+              final cid = (c as Map)['id']?.toString();
+              if (cid != null && cid.isNotEmpty) assignedCourseIds.add(cid);
+            }
+          }
+        }
+      } catch (_) {}
+
       final List<dynamic> rows = await _client
           .from('notifications')
           .select('*')
@@ -37,14 +68,20 @@ class SupabaseInstructorNotificationsRepository {
             if (map['user_id']?.toString() == userId) return true;
             final type = map['type']?.toString().toLowerCase() ?? 'system';
             final targetRole = map['target_role']?.toString().toLowerCase();
+            final courseId = map['course_id']?.toString();
             if (type == 'payment' || type == 'student') return false;
-            if (targetRole != null &&
-                targetRole.isNotEmpty &&
-                targetRole != 'all' &&
-                targetRole != 'instructor') {
-              return false;
+            if (targetRole == 'student' || targetRole == 'admin') return false;
+
+            // Only show broadcast notices explicitly addressed to instructors
+            // OR notices tied to one of this instructor's assigned courses.
+            if (courseId != null && courseId.isNotEmpty) {
+              return assignedCourseIds.contains(courseId) &&
+                  (targetRole == null ||
+                      targetRole.isEmpty ||
+                      targetRole == 'all' ||
+                      targetRole == 'instructor');
             }
-            return true;
+            return targetRole == 'instructor';
           })
           .map((item) {
             final map = Map<String, dynamic>.from(item as Map<String, dynamic>);
@@ -54,6 +91,7 @@ class SupabaseInstructorNotificationsRepository {
             }
             return InstructorNotification.fromMap(map);
           })
+          .where((n) => !n.read || n.isFeeRelated)
           .toList();
     } catch (e) {
       developer.log('Error loading instructor notifications: $e');

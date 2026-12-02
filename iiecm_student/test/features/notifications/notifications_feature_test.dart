@@ -283,11 +283,20 @@ void main() {
         );
         expect(find.text('Tuition Receipt Generated'), findsNothing);
 
-        // Tap 'Mark All Read'
+        // Tap 'Mark All Read' -> non-fee notifications are removed while fee-related stays
         await tester.tap(find.text('Mark All Read'));
         await tester.pumpAndSettle();
 
         expect(fakeRepo.allMarkedRead, isTrue);
+        expect(find.text('Urgent: Trauma Protocol Workshop'), findsNothing);
+        expect(
+          find.text('Institutional Notice: Campus Maintenance'),
+          findsNothing,
+        );
+
+        await tester.tap(find.text('All (1)'));
+        await tester.pumpAndSettle();
+        expect(find.text('Tuition Receipt Generated'), findsOneWidget);
       },
     );
 

@@ -89,7 +89,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
     try {
       paymentsData = await client
           .from('payments')
-          .select('id, amount, status, payment_date')
+          .select('id, student_id, amount, status, payment_date, created_at')
           .order('payment_date', ascending: false);
     } catch (e) {
       developer.log(
@@ -278,6 +278,94 @@ class SupabaseDashboardRepository implements DashboardRepository {
       );
     }
 
+    // 10. Assemble real Recent Activities sorted newest-first (zero mock data)
+    final List<RecentActivityItem> recentActivities = [];
+
+    for (final s in recentStudents.take(3)) {
+      recentActivities.add(
+        RecentActivityItem(
+          kind: 'student',
+          title: 'New student registered',
+          subtitle: s.fullName,
+          timestamp: s.createdAt,
+          route: '/students',
+        ),
+      );
+    }
+
+    for (final p in paymentsData.take(10)) {
+      final status = p['status']?.toString().toLowerCase() ?? 'pending';
+      if (status != 'verified' && status != 'completed' && status != 'paid') {
+        continue;
+      }
+      final amount = (p['amount'] is num)
+          ? (p['amount'] as num).toDouble()
+          : double.tryParse(p['amount']?.toString() ?? '0') ?? 0.0;
+      final sid = p['student_id']?.toString() ?? '';
+      final studentName = studentNameMap[sid];
+      final formattedAmt = NumberFormat.currency(
+        locale: 'en_IN',
+        symbol: '₹',
+        decimalDigits: 0,
+      ).format(amount);
+      final ts = DateTime.tryParse(
+            p['payment_date']?.toString() ?? p['created_at']?.toString() ?? '',
+          ) ??
+          DateTime.now();
+      recentActivities.add(
+        RecentActivityItem(
+          kind: 'payment',
+          title: 'Payment received',
+          subtitle: studentName != null && studentName.isNotEmpty
+              ? '$formattedAmt from $studentName'
+              : formattedAmt,
+          timestamp: ts,
+          route: '/payments',
+        ),
+      );
+    }
+
+    final sortedCourses = List<dynamic>.from(coursesData)
+      ..sort((a, b) {
+        final da =
+            DateTime.tryParse(a['created_at']?.toString() ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(0);
+        final db =
+            DateTime.tryParse(b['created_at']?.toString() ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(0);
+        return db.compareTo(da);
+      });
+    for (final c in sortedCourses.take(3)) {
+      final status = c['status']?.toString().toLowerCase() ?? '';
+      if (status != 'published') continue;
+      final ts =
+          DateTime.tryParse(c['created_at']?.toString() ?? '') ??
+          DateTime.now();
+      recentActivities.add(
+        RecentActivityItem(
+          kind: 'course',
+          title: 'New course published',
+          subtitle: c['title']?.toString() ?? 'Course',
+          timestamp: ts,
+          route: '/courses',
+        ),
+      );
+    }
+
+    for (final e in recentEnrollments.take(3)) {
+      recentActivities.add(
+        RecentActivityItem(
+          kind: 'enrollment',
+          title: 'New course enrollment',
+          subtitle: '${e.studentName} enrolled in ${e.courseTitle}',
+          timestamp: e.enrolledAt,
+          route: '/courses',
+        ),
+      );
+    }
+
+    recentActivities.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+
     return DashboardStats(
       totalStudents: totalStudents,
       activeStudents: activeStudents,
@@ -297,6 +385,7 @@ class SupabaseDashboardRepository implements DashboardRepository {
       recentStudents: recentStudents,
       recentEnrollments: recentEnrollments,
       upcomingLiveClasses: upcomingLiveClasses,
+      recentActivities: recentActivities.take(5).toList(),
     );
   }
 }

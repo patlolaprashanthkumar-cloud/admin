@@ -26,6 +26,29 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
     }
 
     try {
+      // Determine student's active enrolled courses for course-scoped broadcasts
+      final Set<String> enrolledCourseIds = {};
+      try {
+        final stuRow = await _client
+            .from('students')
+            .select('id')
+            .eq('profile_id', userId)
+            .maybeSingle();
+        final stuId = stuRow?['id']?.toString();
+        if (stuId != null && stuId.isNotEmpty) {
+          final List<dynamic> enrollments = await _client
+              .from('course_enrollments')
+              .select('course_id, status')
+              .eq('student_id', stuId);
+          for (final e in enrollments) {
+            final row = e as Map;
+            if (row['status']?.toString().toLowerCase() == 'dropped') continue;
+            final cid = row['course_id']?.toString();
+            if (cid != null && cid.isNotEmpty) enrolledCourseIds.add(cid);
+          }
+        }
+      } catch (_) {}
+
       // Query notifications targeted specifically to this student OR system-wide broadcasts (user_id IS NULL)
       final List<dynamic> response = await _client
           .from('notifications')
@@ -59,11 +82,17 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
             // Filter broadcasts for student audience
             final type = map['type']?.toString().toLowerCase() ?? 'system';
             final targetRole = map['target_role']?.toString().toLowerCase();
+            final courseId = map['course_id']?.toString();
             if (type == 'instructor') return false;
             if (targetRole != null &&
                 targetRole.isNotEmpty &&
                 targetRole != 'all' &&
                 targetRole != 'student') {
+              return false;
+            }
+            if (courseId != null &&
+                courseId.isNotEmpty &&
+                !enrolledCourseIds.contains(courseId)) {
               return false;
             }
             return true;
@@ -76,6 +105,7 @@ class SupabaseNotificationsRepository implements NotificationsRepository {
             }
             return StudentNotification.fromMap(map);
           })
+          .where((n) => !n.read || n.isFeeRelated)
           .toList();
     } on sb.PostgrestException catch (e) {
       developer.log(

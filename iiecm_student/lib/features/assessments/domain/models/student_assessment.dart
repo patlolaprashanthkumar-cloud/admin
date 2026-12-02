@@ -5,7 +5,7 @@ class StudentAssessment {
   final String description;
   final String? categoryId;
   final String? categoryName;
-  final String type; // 'mcq', 'quiz'
+  final String type; // 'mcq', 'quiz', 'exam'
   final int totalMarks;
   final int passingMarks;
   final int durationMinutes;
@@ -14,6 +14,8 @@ class StudentAssessment {
   final DateTime createdAt;
   final String? courseId;
   final String courseTitle;
+  final String? attachmentUrl;
+  final String? attachmentName;
   final int questionCount;
 
   // Student attempt / result metadata from assessment_results
@@ -39,6 +41,8 @@ class StudentAssessment {
     required this.createdAt,
     this.courseId,
     this.courseTitle = 'Emergency Medicine',
+    this.attachmentUrl,
+    this.attachmentName,
     this.questionCount = 0,
     this.isCompleted = false,
     this.resultId,
@@ -51,6 +55,7 @@ class StudentAssessment {
   bool get isActive => status.toLowerCase() == 'active';
   bool get isMcq => type.toLowerCase() == 'mcq';
   bool get isQuiz => type.toLowerCase() == 'quiz';
+  bool get isExam => type.toLowerCase() == 'exam';
 
   bool get isAvailable {
     if (isCompleted) return false;
@@ -112,6 +117,8 @@ class StudentAssessment {
       createdAt: parseDate(assessmentJson['created_at']) ?? DateTime.now(),
       courseId: courseId,
       courseTitle: courseTitle ?? 'Emergency Medicine',
+      attachmentUrl: assessmentJson['attachment_url']?.toString(),
+      attachmentName: assessmentJson['attachment_name']?.toString(),
       questionCount: questionCount,
       isCompleted: hasResult,
       resultId: resultJson?['id']?.toString(),

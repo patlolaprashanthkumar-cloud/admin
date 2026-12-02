@@ -139,7 +139,7 @@ class _AssessmentsScreenState extends ConsumerState<AssessmentsScreen> {
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.warmCream,
       appBar: AppBar(
-        title: const Text('Course Assessments & Exams'),
+        title: const Text('Assessments'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
@@ -173,7 +173,7 @@ class _AssessmentsScreenState extends ConsumerState<AssessmentsScreen> {
                           children: [
                             Expanded(
                               child: StatKpiCard(
-                                label: 'Total Exams',
+                                label: 'Total Assessments',
                                 value: '$totalCount',
                                 icon: Icons.quiz_outlined,
                                 accentColor: AppColors.primaryForest,
@@ -306,17 +306,8 @@ class _AssessmentsScreenState extends ConsumerState<AssessmentsScreen> {
                               ),
                               const SizedBox(width: 8),
                               _buildFilterChip(
-                                'MCQ Exams',
+                                'Assessments',
                                 'mcq',
-                                state.selectedType,
-                                (t) {
-                                  notifier.setTypeFilter(t);
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                              _buildFilterChip(
-                                'Quizzes',
-                                'quiz',
                                 state.selectedType,
                                 (t) {
                                   notifier.setTypeFilter(t);
@@ -466,6 +457,19 @@ class _AssessmentsScreenState extends ConsumerState<AssessmentsScreen> {
                                             color: AppColors.accentTerracotta,
                                           ),
                                         ),
+                                        if (a.courseTitles.isNotEmpty) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            'Course: ${a.courseTitles.join(', ')}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                              color: AppColors.textSecondary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ),

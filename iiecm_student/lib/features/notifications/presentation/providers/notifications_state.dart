@@ -27,18 +27,26 @@ class NotificationsState {
     return localReadIds.contains(notification.id);
   }
 
+  /// Notifications visible in UI: unread items + fee-related items (kept whether read or unread)
+  List<StudentNotification> get visibleNotifications {
+    return notifications
+        .where((n) => n.isFeeRelated || !isNotificationRead(n))
+        .toList();
+  }
+
   /// Total count of unread notifications for badge display
   int get unreadCount {
-    return notifications.where((n) => !isNotificationRead(n)).length;
+    return visibleNotifications.where((n) => !isNotificationRead(n)).length;
   }
 
   /// List of notifications filtered by the selected category tab
   List<StudentNotification> get filteredNotifications {
+    final visible = visibleNotifications;
     switch (selectedCategory) {
       case NotificationCategory.unread:
-        return notifications.where((n) => !isNotificationRead(n)).toList();
+        return visible.where((n) => !isNotificationRead(n)).toList();
       case NotificationCategory.academic:
-        return notifications
+        return visible
             .where(
               (n) =>
                   n.type == NotificationType.course ||
@@ -47,11 +55,11 @@ class NotificationsState {
             )
             .toList();
       case NotificationCategory.payments:
-        return notifications
-            .where((n) => n.type == NotificationType.payment)
+        return visible
+            .where((n) => n.type == NotificationType.payment || n.isFeeRelated)
             .toList();
       case NotificationCategory.system:
-        return notifications
+        return visible
             .where(
               (n) =>
                   n.type == NotificationType.system ||
@@ -59,7 +67,7 @@ class NotificationsState {
             )
             .toList();
       case NotificationCategory.all:
-        return notifications;
+        return visible;
     }
   }
 

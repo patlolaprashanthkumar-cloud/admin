@@ -57,6 +57,22 @@ class UpcomingLiveClassItem {
   });
 }
 
+class RecentActivityItem {
+  final String kind; // 'student', 'payment', 'course', 'enrollment'
+  final String title;
+  final String subtitle;
+  final DateTime timestamp;
+  final String route;
+
+  const RecentActivityItem({
+    required this.kind,
+    required this.title,
+    required this.subtitle,
+    required this.timestamp,
+    required this.route,
+  });
+}
+
 class DashboardStats {
   final int totalStudents;
   final int activeStudents;
@@ -76,6 +92,7 @@ class DashboardStats {
   final List<RecentStudentItem> recentStudents;
   final List<RecentEnrollmentItem> recentEnrollments;
   final List<UpcomingLiveClassItem> upcomingLiveClasses;
+  final List<RecentActivityItem> recentActivities;
 
   const DashboardStats({
     required this.totalStudents,
@@ -96,6 +113,7 @@ class DashboardStats {
     required this.recentStudents,
     required this.recentEnrollments,
     required this.upcomingLiveClasses,
+    this.recentActivities = const [],
   });
 
   factory DashboardStats.empty() {
@@ -118,6 +136,7 @@ class DashboardStats {
       recentStudents: [],
       recentEnrollments: [],
       upcomingLiveClasses: [],
+      recentActivities: [],
     );
   }
 }

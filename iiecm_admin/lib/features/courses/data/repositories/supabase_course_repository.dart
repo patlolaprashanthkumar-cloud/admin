@@ -379,6 +379,22 @@ class SupabaseCourseRepository implements CourseRepository {
   Future<void> deleteLesson(String lessonId) async {
     final client = AppSupabase.client;
     try {
+      try {
+        final existing = await client
+            .from('course_lessons')
+            .select('module_id, content_type, video_url')
+            .eq('id', lessonId)
+            .maybeSingle();
+        final videoUrl = existing?['video_url']?.toString().trim() ?? '';
+        if (existing?['content_type']?.toString() == 'video' &&
+            videoUrl.isNotEmpty) {
+          await client
+              .from('course_recorded_videos')
+              .delete()
+              .eq('video_url', videoUrl);
+        }
+      } catch (_) {}
+
       await client.from('course_lessons').delete().eq('id', lessonId);
     } catch (e) {
       developer.log(

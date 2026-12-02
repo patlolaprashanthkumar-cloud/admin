@@ -139,7 +139,7 @@ class _AssignmentsScreenState extends ConsumerState<AssignmentsScreen> {
     return Scaffold(
       backgroundColor: isDark ? AppColors.darkBackground : AppColors.warmCream,
       appBar: AppBar(
-        title: const Text('Assignments & Projects'),
+        title: const Text('Assignments'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh_rounded),
@@ -308,15 +308,6 @@ class _AssignmentsScreenState extends ConsumerState<AssignmentsScreen> {
                               _buildFilterChip(
                                 'Assignments',
                                 'assignment',
-                                state.selectedType,
-                                (t) {
-                                  notifier.setTypeFilter(t);
-                                },
-                              ),
-                              const SizedBox(width: 8),
-                              _buildFilterChip(
-                                'Projects',
-                                'project',
                                 state.selectedType,
                                 (t) {
                                   notifier.setTypeFilter(t);

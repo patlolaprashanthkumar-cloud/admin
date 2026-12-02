@@ -25,6 +25,16 @@ class InstructorNotification {
 
   bool get isBroadcast => userId == null || userId!.isEmpty;
 
+  bool get isFeeRelated {
+    if (type.toLowerCase().trim() == 'payment') return true;
+    final text = '$title $message ${actionUrl ?? ''}'.toLowerCase();
+    return text.contains('fee') ||
+        text.contains('payment') ||
+        text.contains('invoice') ||
+        text.contains('tuition') ||
+        text.contains('receipt');
+  }
+
   factory InstructorNotification.fromMap(Map<String, dynamic> map) {
     return InstructorNotification(
       id: map['id']?.toString() ?? '',

@@ -55,6 +55,20 @@ class _LiveClassesScreenState extends ConsumerState<LiveClassesScreen>
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.video_library_rounded, color: AppColors.primaryNavy),
+            tooltip: 'Upload Recorded Video',
+            onPressed: () async {
+              final uploaded = await showDialog<bool>(
+                context: context,
+                builder: (_) => const UploadRecordingDialog(),
+              );
+              if (uploaded == true) {
+                ref.invalidate(instructorLiveClassesProvider);
+                ref.invalidate(instructorCourseRecordedVideosProvider);
+              }
+            },
+          ),
+          IconButton(
             icon: const Icon(Icons.add_circle_outline, color: AppColors.primaryNavy),
             tooltip: 'Schedule Live Session',
             onPressed: () async {
@@ -132,21 +146,186 @@ class _LiveClassesScreenState extends ConsumerState<LiveClassesScreen>
     );
   }
 
-  Widget _buildPastList(BuildContext context, List<LiveClassModel> sessions) {
-    if (sessions.isEmpty) {
-      return const EmptyStateView(
-        icon: Icons.history_edu_rounded,
-        title: 'No Completed Sessions',
-        message: 'Completed sessions with uploaded recorded classes will appear here.',
-      );
+  Future<void> _openStandaloneRecordingUpload() async {
+    final uploaded = await showDialog<bool>(
+      context: context,
+      builder: (_) => const UploadRecordingDialog(),
+    );
+    if (uploaded == true) {
+      ref.invalidate(instructorLiveClassesProvider);
+      ref.invalidate(instructorCourseRecordedVideosProvider);
     }
+  }
+
+  Widget _buildPastList(BuildContext context, List<LiveClassModel> sessions) {
+    final recordingsAsync = ref.watch(instructorCourseRecordedVideosProvider);
+    final uploadedVideos =
+        recordingsAsync.value ?? const <InstructorRecordedVideoEntry>[];
 
     return RefreshIndicator(
-      onRefresh: () async => ref.invalidate(instructorLiveClassesProvider),
-      child: ListView.builder(
-        padding: const EdgeInsets.all(20),
-        itemCount: sessions.length,
-        itemBuilder: (ctx, idx) => _buildSessionCard(context, sessions[idx], isUpcoming: false),
+      onRefresh: () async {
+        ref.invalidate(instructorLiveClassesProvider);
+        ref.invalidate(instructorCourseRecordedVideosProvider);
+      },
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+        children: [
+          // Always-available standalone recorded video upload card irrespective of live sessions
+          AppCard(
+            margin: const EdgeInsets.only(bottom: 16),
+            color: AppColors.forestSoft.withValues(alpha: 0.55),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryNavy,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.video_call_rounded,
+                    color: Colors.white,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Add Recorded Video',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryNavy,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Select a course and upload a recorded lecture directly for students & admins.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                  onPressed: _openStandaloneRecordingUpload,
+                  icon: const Icon(Icons.upload_rounded, size: 16),
+                  label: const Text('Upload'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primaryNavy,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          if (recordingsAsync.isLoading && uploadedVideos.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 14),
+              child: LinearProgressIndicator(),
+            ),
+
+          if (uploadedVideos.isNotEmpty) ...[
+            Text(
+              'Uploaded Course Recordings (${uploadedVideos.length})',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: AppColors.primaryNavy,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...uploadedVideos.map((entry) => _buildUploadedVideoCard(entry)),
+            const SizedBox(height: 8),
+          ],
+
+          if (sessions.isNotEmpty) ...[
+            Text(
+              'Completed Live Sessions (${sessions.length})',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: AppColors.primaryNavy,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...sessions.map((s) => _buildSessionCard(context, s, isUpcoming: false)),
+          ] else if (uploadedVideos.isEmpty && !recordingsAsync.isLoading)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: EmptyStateView(
+                icon: Icons.history_edu_rounded,
+                title: 'No Recorded Videos Yet',
+                message:
+                    'Use the Upload button above to publish a recorded class under any assigned course.',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUploadedVideoCard(InstructorRecordedVideoEntry entry) {
+    final v = entry.video;
+    final dateStr = DateFormat('EEE, dd MMM yyyy').format(v.createdAt);
+    return AppCard(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppColors.forestSoft,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.ondemand_video_rounded,
+              size: 22,
+              color: AppColors.primaryNavy,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  v.title,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primaryNavy,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Course: ${entry.courseTitle} • $dateStr${v.durationMinutes > 0 ? " • ${v.durationMinutes} mins" : ""}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Copy Video URL',
+            icon: const Icon(Icons.copy_rounded, size: 17),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: v.videoUrl));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Video URL copied to clipboard')),
+              );
+            },
+          ),
+        ],
       ),
     );
   }

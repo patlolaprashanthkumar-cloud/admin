@@ -6,7 +6,14 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/empty_state_view.dart';
 import '../../../../core/widgets/loading_view.dart';
+import '../../../assessments/domain/models/instructor_assessment_models.dart';
+import '../../../assessments/presentation/providers/instructor_assessments_provider.dart';
+import '../../../assessments/presentation/screens/course_task_detail_screen.dart';
+import '../../../assessments/presentation/widgets/create_course_task_sheet.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../live_classes/domain/models/course_recorded_video.dart';
+import '../../../live_classes/presentation/providers/live_class_provider.dart';
+import '../../../live_classes/presentation/widgets/upload_recording_dialog.dart';
 import '../../domain/models/curriculum_models.dart';
 import '../providers/curriculum_provider.dart';
 import '../widgets/add_lesson_sheet.dart';
@@ -741,6 +748,8 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
             color: AppColors.primaryNavy,
             onRefresh: () async {
               ref.invalidate(courseModulesProvider(widget.course.id));
+              ref.invalidate(courseAssessmentsProvider(widget.course.id));
+              ref.invalidate(courseRecordedVideosProvider(widget.course.id));
             },
             child: ListView(
               padding: const EdgeInsets.all(20),
@@ -932,11 +941,325 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen> {
                       isDark: isDark,
                     ),
                   ),
+                const SizedBox(height: 20),
+                _buildRecordedVideosSection(
+                  context,
+                  ref,
+                  canEdit: canEdit,
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 20),
+                _buildCourseTasksSection(
+                  context,
+                  ref,
+                  canEdit: canEdit,
+                  isDark: isDark,
+                ),
               ],
             ),
           );
         },
       ),
+    );
+  }
+
+  Widget _buildRecordedVideosSection(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool canEdit,
+    required bool isDark,
+  }) {
+    final videosAsync = ref.watch(courseRecordedVideosProvider(widget.course.id));
+    final videos = videosAsync.value ?? const <CourseRecordedVideo>[];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Recorded Videos (${videos.length})',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : AppColors.primaryNavy,
+                ),
+              ),
+            ),
+            if (canEdit)
+              TextButton.icon(
+                onPressed: () async {
+                  await showDialog<bool>(
+                    context: context,
+                    builder: (_) =>
+                        UploadRecordingDialog(preselectedCourse: widget.course),
+                  );
+                },
+                icon: const Icon(Icons.video_call_rounded, size: 17),
+                label: const Text('Upload Video'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        videosAsync.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (e, _) => Text(
+            'Unable to load recorded videos: $e',
+            style: const TextStyle(fontSize: 12, color: AppColors.error),
+          ),
+          data: (items) {
+            if (items.isEmpty) {
+              return AppCard(
+                color: isDark ? AppColors.darkSurface : AppColors.white,
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.ondemand_video_rounded,
+                      color: AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        canEdit
+                            ? 'No recorded videos uploaded for this course yet. Tap "Upload Video" to publish one for enrolled students.'
+                            : 'No recorded videos uploaded for this course yet.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark
+                              ? AppColors.darkTextSecondary
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return Column(
+              children: items.map((video) {
+                return AppCard(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  color: isDark ? AppColors.darkSurface : AppColors.white,
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppColors.forestSoft,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Icon(
+                          Icons.play_circle_fill_rounded,
+                          size: 20,
+                          color: AppColors.primaryNavy,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              video.title,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.white
+                                    : AppColors.primaryNavy,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${video.durationMinutes > 0 ? "${video.durationMinutes} mins • " : ""}Uploaded by ${video.uploaderName}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy Video URL',
+                        icon: const Icon(Icons.copy_rounded, size: 17),
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: video.videoUrl),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Video URL copied to clipboard'),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCourseTasksSection(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool canEdit,
+    required bool isDark,
+  }) {
+    final tasksAsync = ref.watch(courseAssessmentsProvider(widget.course.id));
+    final tasks = tasksAsync.value ?? const <InstructorAssessmentItem>[];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(
+                'Assignments & Assessments (${tasks.length})',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : AppColors.primaryNavy,
+                ),
+              ),
+            ),
+            if (canEdit)
+              TextButton.icon(
+                onPressed: () async {
+                  await CreateCourseTaskSheet.show(
+                    context,
+                    preselectedCourse: widget.course,
+                  );
+                },
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
+                label: const Text('Add Task'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        tasksAsync.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (e, _) => Text(
+            'Unable to load course assessments: $e',
+            style: const TextStyle(fontSize: 12, color: AppColors.error),
+          ),
+          data: (items) {
+            if (items.isEmpty) {
+              return AppCard(
+                color: isDark ? AppColors.darkSurface : AppColors.white,
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.assignment_outlined,
+                      color: AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        canEdit
+                            ? 'No assignments or assessments linked to this course yet. Tap "Add Task" to publish one for Admin and enrolled students.'
+                            : 'No assignments or assessments are linked to this course yet.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark
+                              ? AppColors.darkTextSecondary
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return Column(
+              children: items.map((item) {
+                return AppCard(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  color: isDark ? AppColors.darkSurface : AppColors.white,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => CourseTaskDetailScreen(
+                          item: item,
+                          courseId: widget.course.id,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: item.isAssignmentType
+                              ? AppColors.accentTerracotta
+                                  .withValues(alpha: 0.14)
+                              : AppColors.forestSoft,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          item.isAssignmentType
+                              ? Icons.assignment_rounded
+                              : Icons.quiz_rounded,
+                          size: 18,
+                          color: item.isAssignmentType
+                              ? AppColors.accentTerracotta
+                              : AppColors.primaryNavy,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? Colors.white
+                                    : AppColors.primaryNavy,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${item.typeLabel} • ${item.status.toUpperCase()} • ${item.totalMarks} marks',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.textMuted,
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            );
+          },
+        ),
+      ],
     );
   }
 

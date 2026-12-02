@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/responsive_layout.dart';
+import '../../../assessments/presentation/providers/assessment_provider.dart';
+import '../../../assessments/presentation/widgets/create_assessment_sheet.dart';
+import '../../../assignments/presentation/providers/assignment_provider.dart';
+import '../../../assignments/presentation/widgets/create_assignment_sheet.dart';
 import '../../domain/models/course_lesson.dart';
 import '../../domain/models/course_module.dart';
 import '../providers/courses_provider.dart';
@@ -965,8 +970,11 @@ class _CourseCurriculumScreenState
         child: ResponsiveLayout(
           child: RefreshIndicator(
             color: AppColors.primaryNavy,
-            onRefresh: () async =>
-                ref.invalidate(courseModulesProvider(widget.courseId)),
+            onRefresh: () async {
+              ref.invalidate(courseModulesProvider(widget.courseId));
+              ref.invalidate(courseLinkedTasksProvider(widget.courseId));
+              ref.invalidate(courseRecordedVideosProvider(widget.courseId));
+            },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
@@ -1923,12 +1931,475 @@ class _CourseCurriculumScreenState
                   },
                 ),
 
-                const SizedBox(height: 20),
+                const SizedBox(height: 24),
+
+                // Course Recorded Videos Section
+                _buildRecordedVideosSection(isDark, theme),
+
+                const SizedBox(height: 24),
+
+                // Course Assignments, Assessments & Exams Section
+                _buildCourseTasksSection(isDark, theme),
+
+                const SizedBox(height: 24),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildRecordedVideosSection(bool isDark, ThemeData theme) {
+    final videosAsync = ref.watch(
+      courseRecordedVideosProvider(widget.courseId),
+    );
+    final count = videosAsync.value?.length ?? 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Recorded Videos ($count)',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+            fontSize: 15.5,
+            color: isDark ? Colors.white : AppColors.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        videosAsync.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (e, _) => AppCard(
+            child: Text(
+              'Error loading recorded videos: $e',
+              style: const TextStyle(fontSize: 12, color: AppColors.error),
+            ),
+          ),
+          data: (videos) {
+            if (videos.isEmpty) {
+              return AppCard(
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.ondemand_video_rounded,
+                      color: AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'No recorded videos uploaded for this course yet.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark
+                              ? AppColors.darkTextSecondary
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return Column(
+              children: videos.map((video) {
+                return AppCard(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: AppColors.forestSoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.play_circle_fill_rounded,
+                          size: 20,
+                          color: AppColors.primaryNavy,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              video.title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: isDark
+                                    ? Colors.white
+                                    : AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${video.durationMinutes > 0 ? "${video.durationMinutes} mins • " : ""}Uploaded by ${video.uploaderName}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy Video URL',
+                        icon: const Icon(Icons.copy_rounded, size: 17),
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(text: video.videoUrl),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Video URL copied to clipboard'),
+                            ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'Delete Recorded Video',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 19,
+                          color: AppColors.error,
+                        ),
+                        onPressed: () => _confirmDeleteRecordedVideo(video),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  void _confirmDeleteRecordedVideo(CourseRecordedVideoItem video) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? AppColors.darkSurface : AppColors.cardWhite,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Delete Recorded Video?',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Delete "${video.title}"? It will be permanently removed from this course across Admin, Instructor, and Student apps.',
+          style: TextStyle(
+            fontSize: 13,
+            color: isDark
+                ? AppColors.darkTextSecondary
+                : AppColors.textSecondary,
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              try {
+                await deleteCourseRecordedVideoRecord(
+                  courseId: widget.courseId,
+                  video: video,
+                );
+                ref.invalidate(courseRecordedVideosProvider(widget.courseId));
+                ref.invalidate(courseModulesProvider(widget.courseId));
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Recorded video deleted successfully'),
+                      backgroundColor: AppColors.primaryForest,
+                    ),
+                  );
+                }
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Failed to delete recorded video: $e'),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                }
+              }
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmDeleteCourseTask(CourseLinkedTask task) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? AppColors.darkSurface : AppColors.cardWhite,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          'Delete ${task.typeLabel}?',
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        content: Text(
+          'Delete "${task.title}"? It will be removed from this course for instructors and students.',
+          style: TextStyle(
+            fontSize: 13,
+            color: isDark
+                ? AppColors.darkTextSecondary
+                : AppColors.textSecondary,
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.error,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              final ok = task.isAssignmentType
+                  ? await ref
+                        .read(assignmentNotifierProvider.notifier)
+                        .deleteAssignment(task.id)
+                  : await ref
+                        .read(assessmentNotifierProvider.notifier)
+                        .deleteAssessment(task.id);
+              ref.invalidate(courseLinkedTasksProvider(widget.courseId));
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      ok
+                          ? '${task.typeLabel} deleted'
+                          : 'Failed to delete ${task.typeLabel.toLowerCase()}',
+                    ),
+                    backgroundColor: ok
+                        ? AppColors.primaryForest
+                        : AppColors.error,
+                  ),
+                );
+              }
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCourseTasksSection(bool isDark, ThemeData theme) {
+    final tasksAsync = ref.watch(courseLinkedTasksProvider(widget.courseId));
+    final count = tasksAsync.value?.length ?? 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Text(
+              'Assignments & Assessments ($count)',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                fontSize: 15.5,
+                color: isDark ? Colors.white : AppColors.textPrimary,
+              ),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton.icon(
+                  onPressed: () async {
+                    final added = await CreateAssignmentSheet.show(
+                      context,
+                      initialCourseId: widget.courseId,
+                    );
+                    if (added == true) {
+                      ref.invalidate(
+                        courseLinkedTasksProvider(widget.courseId),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.assignment_add, size: 16),
+                  label: const Text('Add Assignment'),
+                ),
+                TextButton.icon(
+                  onPressed: () async {
+                    final added = await CreateAssessmentSheet.show(
+                      context,
+                      initialCourseId: widget.courseId,
+                    );
+                    if (added == true) {
+                      ref.invalidate(
+                        courseLinkedTasksProvider(widget.courseId),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.quiz_outlined, size: 16),
+                  label: const Text('Add Assessment'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        tasksAsync.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (e, _) => AppCard(
+            child: Text(
+              'Error loading course tasks: $e',
+              style: const TextStyle(fontSize: 12, color: AppColors.error),
+            ),
+          ),
+          data: (tasks) {
+            if (tasks.isEmpty) {
+              return AppCard(
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.assignment_outlined,
+                      color: AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'No assignments or assessments linked to this course yet. Items added by Instructors or Admins for this course appear here.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark
+                              ? AppColors.darkTextSecondary
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            return Column(
+              children: tasks.map((task) {
+                return AppCard(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  onTap: () {
+                    if (task.isAssignmentType) {
+                      context.push('/assignments/${task.id}');
+                    } else {
+                      context.push('/assessments/${task.id}/questions');
+                    }
+                  },
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: task.isAssignmentType
+                              ? AppColors.accentOrange.withValues(alpha: 0.14)
+                              : AppColors.forestSoft,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          task.isAssignmentType
+                              ? Icons.assignment_rounded
+                              : Icons.quiz_rounded,
+                          size: 20,
+                          color: task.isAssignmentType
+                              ? AppColors.accentOrange
+                              : AppColors.primaryNavy,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              task.title,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: isDark
+                                    ? Colors.white
+                                    : AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${task.typeLabel} • ${task.status.toUpperCase()} • ${task.totalMarks} pts • By ${task.createdBy}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              task.isAssignmentType
+                                  ? '${task.submissionCount} submission(s)'
+                                  : '${task.questionCount} questions • ${task.submissionCount} attempt(s)',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryNavy,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!task.isAssignmentType)
+                        IconButton(
+                          tooltip: 'Results & Analytics',
+                          icon: const Icon(Icons.analytics_outlined, size: 19),
+                          onPressed: () =>
+                              context.push('/assessments/${task.id}/results'),
+                        ),
+                      IconButton(
+                        tooltip: 'Delete ${task.typeLabel}',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 19,
+                          color: AppColors.error,
+                        ),
+                        onPressed: () => _confirmDeleteCourseTask(task),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.textMuted,
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            );
+          },
+        ),
+      ],
     );
   }
 

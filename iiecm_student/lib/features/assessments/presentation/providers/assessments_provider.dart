@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' as sb;
 
+import '../../../../core/network/supabase_client.dart';
 import '../../../auth/domain/models/student_profile.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/repositories/supabase_assessments_repository.dart';
@@ -28,12 +30,45 @@ final studentAssessmentsNotifierProvider =
 class StudentAssessmentsNotifier extends StateNotifier<AssessmentsListState> {
   final AssessmentsRepository _repository;
   final StudentProfile? _student;
+  sb.RealtimeChannel? _channel;
 
   StudentAssessmentsNotifier(this._repository, this._student)
     : super(const AssessmentsListState()) {
     if (_student != null) {
       loadAssessments();
+      _subscribeRealtime();
     }
+  }
+
+  void _subscribeRealtime() {
+    if (!AppSupabase.isInitialized || _student == null) return;
+    try {
+      _channel = AppSupabase.client
+          .channel('student_assessments_sync_${_student.studentRecordId}')
+          .onPostgresChanges(
+            event: sb.PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'assessments',
+            callback: (_) => loadAssessments(),
+          )
+          .onPostgresChanges(
+            event: sb.PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'assessment_course_assignments',
+            callback: (_) => loadAssessments(),
+          )
+          .subscribe();
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    try {
+      if (_channel != null && AppSupabase.isInitialized) {
+        AppSupabase.client.removeChannel(_channel!);
+      }
+    } catch (_) {}
+    super.dispose();
   }
 
   /// Loads assessments allocated to student's enrolled courses

@@ -14,6 +14,8 @@ class StudentAssignment {
   final DateTime createdAt;
   final String? courseId;
   final String courseTitle;
+  final String? attachmentUrl;
+  final String? attachmentName;
 
   // Student-specific submission / evaluation metadata
   final bool isSubmitted;
@@ -41,6 +43,8 @@ class StudentAssignment {
     required this.createdAt,
     this.courseId,
     this.courseTitle = 'Emergency Medicine',
+    this.attachmentUrl,
+    this.attachmentName,
     this.isSubmitted = false,
     this.submissionId,
     this.submittedAt,
@@ -129,6 +133,8 @@ class StudentAssignment {
       createdAt: parseDate(assessmentJson['created_at']) ?? DateTime.now(),
       courseId: courseId,
       courseTitle: courseTitle ?? 'Emergency Medicine',
+      attachmentUrl: assessmentJson['attachment_url']?.toString(),
+      attachmentName: assessmentJson['attachment_name']?.toString(),
       isSubmitted: hasSubmission,
       submissionId: submissionJson?['id']?.toString(),
       submittedAt: parseDate(submissionJson?['completed_at']),

@@ -24,22 +24,26 @@ class InstructorNotificationsState {
   bool isRead(InstructorNotification n) =>
       n.read || localReadIds.contains(n.id);
 
-  int get unreadCount => items.where((n) => !isRead(n)).length;
+  List<InstructorNotification> get visibleItems =>
+      items.where((n) => !isRead(n) || n.isFeeRelated).toList();
+
+  int get unreadCount => visibleItems.where((n) => !isRead(n)).length;
 
   List<InstructorNotification> get filteredItems {
+    final visible = visibleItems;
     switch (filter) {
       case InstructorNotificationFilter.unread:
-        return items.where((n) => !isRead(n)).toList();
+        return visible.where((n) => !isRead(n)).toList();
       case InstructorNotificationFilter.classes:
-        return items
+        return visible
             .where((n) => n.type == 'class' || n.type == 'course')
             .toList();
       case InstructorNotificationFilter.system:
-        return items
+        return visible
             .where((n) => n.type == 'system' || n.type == 'instructor')
             .toList();
       case InstructorNotificationFilter.all:
-        return items;
+        return visible;
     }
   }
 
@@ -105,7 +109,7 @@ class InstructorNotificationsNotifier
       _channel = AppSupabase.client
           .channel('instructor_notifications_$_userId')
           .onPostgresChanges(
-            event: PostgresChangeEvent.insert,
+            event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'notifications',
             callback: (_) => loadNotifications(),
@@ -128,7 +132,9 @@ class InstructorNotificationsNotifier
     if (_userId == null || _userId.isEmpty) return;
     state = state.copyWith(isLoading: state.items.isEmpty, clearError: true);
     try {
-      final list = await _repo.getNotifications(_userId);
+      final list = (await _repo.getNotifications(_userId))
+          .where((n) => !n.read || n.isFeeRelated)
+          .toList();
       state = state.copyWith(items: list, isLoading: false, clearError: true);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
@@ -141,7 +147,10 @@ class InstructorNotificationsNotifier
 
   Future<void> markAsRead(InstructorNotification n) async {
     final nextRead = {...state.localReadIds, n.id};
-    state = state.copyWith(localReadIds: nextRead);
+    final updatedItems = state.items
+        .where((item) => item.id != n.id || item.isFeeRelated)
+        .toList();
+    state = state.copyWith(items: updatedItems, localReadIds: nextRead);
     if (_userId != null) {
       await _repo.markAsRead(notificationId: n.id, userId: _userId);
     }
@@ -149,7 +158,13 @@ class InstructorNotificationsNotifier
 
   Future<void> markAllAsRead() async {
     final allIds = state.items.map((e) => e.id).toSet();
-    state = state.copyWith(localReadIds: {...state.localReadIds, ...allIds});
+    final remainingFeeItems = state.items
+        .where((item) => item.isFeeRelated)
+        .toList();
+    state = state.copyWith(
+      items: remainingFeeItems,
+      localReadIds: {...state.localReadIds, ...allIds},
+    );
     if (_userId != null) {
       await _repo.markAllAsRead(_userId);
     }

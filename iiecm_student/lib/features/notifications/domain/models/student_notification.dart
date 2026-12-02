@@ -99,6 +99,16 @@ class StudentNotification {
 
   bool get isBroadcast => userId == null || userId!.isEmpty;
 
+  bool get isFeeRelated {
+    if (type == NotificationType.payment) return true;
+    final text = '$title $message ${actionUrl ?? ''}'.toLowerCase();
+    return text.contains('fee') ||
+        text.contains('payment') ||
+        text.contains('invoice') ||
+        text.contains('tuition') ||
+        text.contains('receipt');
+  }
+
   StudentNotification copyWith({
     String? id,
     String? userId,

@@ -121,17 +121,24 @@ class AssessmentNotifier extends StateNotifier<AssessmentState> {
       final q = effectiveSearch.trim().toLowerCase();
       result = result.where((a) {
         return a.title.toLowerCase().contains(q) ||
-            a.description.toLowerCase().contains(q);
+            a.description.toLowerCase().contains(q) ||
+            a.courseTitles.any((t) => t.toLowerCase().contains(q));
       }).toList();
     }
 
     return result;
   }
 
-  Future<bool> createAssessment(Assessment assessment) async {
+  Future<bool> createAssessment(
+    Assessment assessment, {
+    List<String> courseIds = const [],
+  }) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      final created = await _repository.createAssessment(assessment);
+      final created = await _repository.createAssessment(
+        assessment,
+        courseIds: courseIds,
+      );
       final updatedList = [created, ...state.assessments];
       state = state.copyWith(
         assessments: updatedList,
@@ -148,10 +155,16 @@ class AssessmentNotifier extends StateNotifier<AssessmentState> {
     }
   }
 
-  Future<bool> updateAssessment(Assessment assessment) async {
+  Future<bool> updateAssessment(
+    Assessment assessment, {
+    List<String>? courseIds,
+  }) async {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      final updated = await _repository.updateAssessment(assessment);
+      final updated = await _repository.updateAssessment(
+        assessment,
+        courseIds: courseIds,
+      );
       final updatedList = state.assessments
           .map((a) => a.id == updated.id ? updated : a)
           .toList();

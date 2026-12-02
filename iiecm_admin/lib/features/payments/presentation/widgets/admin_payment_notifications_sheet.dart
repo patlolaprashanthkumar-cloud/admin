@@ -20,7 +20,20 @@ final adminNotificationsProvider =
         .order('created_at', ascending: false)
         .limit(30);
 
-    return rows.map((r) => Map<String, dynamic>.from(r as Map)).toList();
+    return rows
+        .map((r) => Map<String, dynamic>.from(r as Map))
+        .where((r) {
+          if (r['read'] != true) return true;
+          final type = r['type']?.toString().toLowerCase().trim() ?? '';
+          if (type == 'payment') return true;
+          final text = '${r['title'] ?? ''} ${r['message'] ?? ''}'.toLowerCase();
+          return text.contains('fee') ||
+              text.contains('payment') ||
+              text.contains('invoice') ||
+              text.contains('tuition') ||
+              text.contains('receipt');
+        })
+        .toList();
   } catch (e, stack) {
     developer.log(
       'Error fetching admin notifications: $e',

@@ -15,10 +15,16 @@ abstract class AssessmentRepository {
   Future<Assessment?> getAssessmentById(String id);
 
   /// Create assessment
-  Future<Assessment> createAssessment(Assessment assessment);
+  Future<Assessment> createAssessment(
+    Assessment assessment, {
+    List<String> courseIds = const [],
+  });
 
   /// Update assessment
-  Future<Assessment> updateAssessment(Assessment assessment);
+  Future<Assessment> updateAssessment(
+    Assessment assessment, {
+    List<String>? courseIds,
+  });
 
   /// Update status
   Future<void> updateAssessmentStatus(String id, String status);

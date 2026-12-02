@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../assessments/presentation/widgets/assessment_card.dart';
+import '../../../assignments/presentation/widgets/assignment_card.dart';
 import '../../domain/models/course_module.dart';
 import '../../domain/models/student_course.dart';
 import '../providers/courses_provider.dart';
@@ -31,7 +34,7 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -123,7 +126,11 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
             tooltip: 'Refresh Curriculum',
             icon: const Icon(Icons.refresh_rounded),
             color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
-            onPressed: () => notifier.refresh(),
+            onPressed: () {
+              notifier.refresh();
+              ref.invalidate(courseTasksProvider(widget.courseId));
+              ref.invalidate(courseRecordedVideosProvider(widget.courseId));
+            },
           ),
           const SizedBox(width: AppConstants.spacingSm),
         ],
@@ -163,6 +170,10 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                   text: 'Curriculum & Lessons',
                 ),
                 Tab(
+                  icon: Icon(Icons.assignment_outlined, size: 18),
+                  text: 'Assignments & Tests',
+                ),
+                Tab(
                   icon: Icon(Icons.info_outline_rounded, size: 18),
                   text: 'Overview & Syllabus',
                 ),
@@ -196,7 +207,10 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                   theme,
                 ),
 
-                // Tab 2: Overview & Objectives
+                // Tab 2: Course Assignments, Assessments & Exams
+                _buildCourseTasksTab(context, isDark, theme),
+
+                // Tab 3: Overview & Objectives
                 _buildOverviewTab(context, course, isDark, theme),
               ],
             ),
@@ -284,7 +298,11 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
                 icon: Icons.refresh_rounded,
                 isFullWidth: false,
                 height: 38,
-                onPressed: () => notifier.refresh(),
+                onPressed: () {
+              notifier.refresh();
+              ref.invalidate(courseTasksProvider(widget.courseId));
+              ref.invalidate(courseRecordedVideosProvider(widget.courseId));
+            },
               ),
             ],
           ),
@@ -367,13 +385,23 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
   ) {
     return RefreshIndicator(
       color: AppColors.primaryNavy,
-      onRefresh: () => notifier.refresh(),
+      onRefresh: () async {
+        await notifier.refresh();
+        ref.invalidate(courseRecordedVideosProvider(widget.courseId));
+        ref.invalidate(courseTasksProvider(widget.courseId));
+      },
       child: ListView(
         padding: const EdgeInsets.all(AppConstants.spacingMd),
         children: [
           // Course Header Banner Card
           _buildCourseHeaderCard(course, detailState, isDark, theme),
           const SizedBox(height: AppConstants.spacingMd),
+
+          // Recorded Videos Section
+          _buildRecordedVideosSection(isDark, theme),
+
+          // Uploaded Assignments & Assessments Summary under this course
+          _buildCurriculumTasksBanner(context, isDark, theme),
 
           // Syllabus Section Title
           Row(
@@ -1026,6 +1054,257 @@ class _CourseDetailScreenState extends ConsumerState<CourseDetailScreen>
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildRecordedVideosSection(bool isDark, ThemeData theme) {
+    final videosAsync = ref.watch(courseRecordedVideosProvider(widget.courseId));
+    return videosAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (videos) {
+        if (videos.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.darkSurfaceElevated
+                        : AppColors.forestSoft,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(
+                    Icons.ondemand_video_rounded,
+                    size: 16,
+                    color: AppColors.primaryNavy,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Recorded Videos (${videos.length})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: isDark
+                        ? AppColors.darkTextPrimary
+                        : AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppConstants.spacingSm),
+            AppCard(
+              padding: const EdgeInsets.all(AppConstants.spacingSm),
+              child: Column(
+                children: videos
+                    .map(
+                      (video) => LessonTile(
+                        lesson: video,
+                        moduleTitle: 'Recorded Video',
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+            const SizedBox(height: AppConstants.spacingMd),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCurriculumTasksBanner(
+    BuildContext context,
+    bool isDark,
+    ThemeData theme,
+  ) {
+    final tasksAsync = ref.watch(courseTasksProvider(widget.courseId));
+    return tasksAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (bundle) {
+        if (bundle.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? AppColors.darkSurfaceElevated
+                        : AppColors.forestSoft,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Icon(
+                    Icons.assignment_outlined,
+                    size: 16,
+                    color: AppColors.primaryNavy,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Course Assignments & Assessments (${bundle.totalCount})',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                      color: isDark
+                          ? AppColors.darkTextPrimary
+                          : AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _tabController.animateTo(1),
+                  child: const Text('View All'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ...bundle.assignments.take(3).map(
+                  (a) => AssignmentCard(
+                    assignment: a,
+                    onTap: () => context.push('/assignments/${a.id}'),
+                  ),
+                ),
+            ...bundle.assessments.take(2).map(
+                  (a) => AssessmentCard(
+                    assessment: a,
+                    onTap: () => context.push('/assessments/${a.id}'),
+                  ),
+                ),
+            const SizedBox(height: AppConstants.spacingMd),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCourseTasksTab(
+    BuildContext context,
+    bool isDark,
+    ThemeData theme,
+  ) {
+    final tasksAsync = ref.watch(courseTasksProvider(widget.courseId));
+
+    return tasksAsync.when(
+      loading: () => const Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 2.5,
+          valueColor: AlwaysStoppedAnimation<Color>(AppColors.primaryNavy),
+        ),
+      ),
+      error: (err, _) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppConstants.spacingLg),
+          child: Text(
+            'Unable to load course assignments & assessments: $err',
+            style: const TextStyle(color: AppColors.error),
+          ),
+        ),
+      ),
+      data: (bundle) {
+        if (bundle.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(AppConstants.spacingLg),
+              child: AppCard(
+                padding: const EdgeInsets.all(AppConstants.spacingLg),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? AppColors.darkSurfaceElevated
+                            : AppColors.forestSoft,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.assignment_outlined,
+                        size: 28,
+                        color: AppColors.primaryNavy,
+                      ),
+                    ),
+                    const SizedBox(height: AppConstants.spacingMd),
+                    Text(
+                      'No Assignments or Assessments Yet',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: isDark ? Colors.white : AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Assignments and assessments published by your instructor or administrator for this enrolled course will appear here.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: isDark
+                            ? AppColors.darkTextSecondary
+                            : AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+
+        return RefreshIndicator(
+          color: AppColors.primaryNavy,
+          onRefresh: () async =>
+              ref.invalidate(courseTasksProvider(widget.courseId)),
+          child: ListView(
+            padding: const EdgeInsets.all(AppConstants.spacingMd),
+            children: [
+              if (bundle.assignments.isNotEmpty) ...[
+                Text(
+                  'Assignments (${bundle.assignments.length})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? Colors.white : AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AppConstants.spacingSm),
+                ...bundle.assignments.map(
+                  (a) => AssignmentCard(
+                    assignment: a,
+                    onTap: () => context.push('/assignments/${a.id}'),
+                  ),
+                ),
+                const SizedBox(height: AppConstants.spacingMd),
+              ],
+              if (bundle.assessments.isNotEmpty) ...[
+                Text(
+                  'Assessments (${bundle.assessments.length})',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? Colors.white : AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: AppConstants.spacingSm),
+                ...bundle.assessments.map(
+                  (a) => AssessmentCard(
+                    assessment: a,
+                    onTap: () => context.push('/assessments/${a.id}'),
+                  ),
+                ),
+              ],
+              const SizedBox(height: AppConstants.spacingXl),
+            ],
+          ),
+        );
+      },
     );
   }
 

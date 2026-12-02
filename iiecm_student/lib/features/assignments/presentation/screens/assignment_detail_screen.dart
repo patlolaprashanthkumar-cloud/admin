@@ -6,6 +6,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/task_attachment_banner.dart';
 import '../../domain/models/student_assignment.dart';
 import '../providers/assignments_provider.dart';
 import '../providers/assignments_state.dart';
@@ -737,6 +738,13 @@ class _AssignmentDetailScreenState
               ),
             ),
           ),
+          if (assignment.attachmentUrl != null &&
+              assignment.attachmentUrl!.trim().isNotEmpty)
+            TaskAttachmentBanner(
+              attachmentUrl: assignment.attachmentUrl!,
+              attachmentName: assignment.attachmentName,
+              contextLabel: 'Assignment Resource Attachment',
+            ),
         ],
       ),
     );

@@ -4,24 +4,34 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/date_formatter.dart';
+import '../../../../core/widgets/task_attachment_picker.dart';
+import '../../../courses/presentation/providers/courses_provider.dart';
 import '../../domain/models/assessment.dart';
 import '../providers/assessment_provider.dart';
 
 class CreateAssessmentSheet extends ConsumerStatefulWidget {
   final Assessment? existingAssessment;
+  final String? initialCourseId;
 
-  const CreateAssessmentSheet({super.key, this.existingAssessment});
+  const CreateAssessmentSheet({
+    super.key,
+    this.existingAssessment,
+    this.initialCourseId,
+  });
 
   static Future<bool?> show(
     BuildContext context, {
     Assessment? existingAssessment,
+    String? initialCourseId,
   }) {
     return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) =>
-          CreateAssessmentSheet(existingAssessment: existingAssessment),
+      builder: (ctx) => CreateAssessmentSheet(
+        existingAssessment: existingAssessment,
+        initialCourseId: initialCourseId,
+      ),
     );
   }
 
@@ -43,6 +53,9 @@ class _CreateAssessmentSheetState extends ConsumerState<CreateAssessmentSheet> {
   late String _status;
   DateTime _scheduledDate = DateTime.now().add(const Duration(days: 3));
   TimeOfDay _scheduledTime = const TimeOfDay(hour: 10, minute: 0);
+  final Set<String> _selectedCourseIds = {};
+  String? _attachmentUrl;
+  String? _attachmentName;
 
   bool _isSubmitting = false;
 
@@ -63,8 +76,10 @@ class _CreateAssessmentSheetState extends ConsumerState<CreateAssessmentSheet> {
     _durationController = TextEditingController(
       text: a != null ? a.durationMinutes.toString() : '60',
     );
-    _type = a?.type ?? 'mcq';
+    _type = 'mcq';
     _status = a?.status ?? 'active';
+    _attachmentUrl = a?.attachmentUrl;
+    _attachmentName = a?.attachmentName;
 
     if (a?.scheduledAt != null) {
       _scheduledDate = a!.scheduledAt!;
@@ -72,6 +87,12 @@ class _CreateAssessmentSheetState extends ConsumerState<CreateAssessmentSheet> {
         hour: a.scheduledAt!.hour,
         minute: a.scheduledAt!.minute,
       );
+    }
+    if (a != null) {
+      _selectedCourseIds.addAll(a.courseIds);
+    } else if (widget.initialCourseId != null &&
+        widget.initialCourseId!.isNotEmpty) {
+      _selectedCourseIds.add(widget.initialCourseId!);
     }
   }
 
@@ -127,13 +148,21 @@ class _CreateAssessmentSheetState extends ConsumerState<CreateAssessmentSheet> {
         status: _status,
         scheduledAt: _combinedDateTime,
         createdAt: widget.existingAssessment?.createdAt ?? DateTime.now(),
+        attachmentUrl: _attachmentUrl,
+        attachmentName: _attachmentName,
       );
 
       bool success;
       if (isEditing) {
-        success = await notifier.updateAssessment(assessmentData);
+        success = await notifier.updateAssessment(
+          assessmentData,
+          courseIds: _selectedCourseIds.toList(),
+        );
       } else {
-        success = await notifier.createAssessment(assessmentData);
+        success = await notifier.createAssessment(
+          assessmentData,
+          courseIds: _selectedCourseIds.toList(),
+        );
       }
 
       if (!mounted) return;
@@ -326,11 +355,7 @@ class _CreateAssessmentSheetState extends ConsumerState<CreateAssessmentSheet> {
                             items: const [
                               DropdownMenuItem(
                                 value: 'mcq',
-                                child: Text('MCQ Exam'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'quiz',
-                                child: Text('Modular Quiz'),
+                                child: Text('Assessment'),
                               ),
                             ],
                             onChanged: (val) {
@@ -506,6 +531,119 @@ class _CreateAssessmentSheetState extends ConsumerState<CreateAssessmentSheet> {
                           ),
                         ),
                       ],
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    TaskAttachmentPicker(
+                      initialUrl: _attachmentUrl,
+                      initialName: _attachmentName,
+                      onChanged: (att) {
+                        setState(() {
+                          _attachmentUrl = att.url;
+                          _attachmentName = att.name;
+                        });
+                      },
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // Target Courses Allocation
+                    Builder(
+                      builder: (context) {
+                        final coursesState = ref.watch(coursesNotifierProvider);
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Target Courses',
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? AppColors.darkTextPrimary
+                                    : AppColors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Enrolled students in selected courses will see this assessment/exam.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark
+                                    ? AppColors.darkTextSecondary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            if (coursesState.courses.isEmpty)
+                              const Text(
+                                'No courses available.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontStyle: FontStyle.italic,
+                                ),
+                              )
+                            else
+                              Container(
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                    color: isDark
+                                        ? AppColors.darkBorder
+                                        : AppColors.divider,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    AppConstants.radiusMedium,
+                                  ),
+                                ),
+                                child: ListView.separated(
+                                  shrinkWrap: true,
+                                  physics:
+                                      const NeverScrollableScrollPhysics(),
+                                  itemCount: coursesState.courses.length,
+                                  separatorBuilder: (_, _) =>
+                                      const Divider(height: 1),
+                                  itemBuilder: (context, index) {
+                                    final course = coursesState.courses[index];
+                                    final isSelected = _selectedCourseIds
+                                        .contains(course.id);
+                                    return CheckboxListTile(
+                                      dense: true,
+                                      title: Text(
+                                        course.title,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        course.categoryName,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: isDark
+                                              ? AppColors.darkTextSecondary
+                                              : AppColors.textSecondary,
+                                        ),
+                                      ),
+                                      value: isSelected,
+                                      activeColor: AppColors.primaryForest,
+                                      onChanged: (checked) {
+                                        setState(() {
+                                          if (checked == true) {
+                                            _selectedCourseIds.add(course.id);
+                                          } else {
+                                            _selectedCourseIds.remove(
+                                              course.id,
+                                            );
+                                          }
+                                        });
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                          ],
+                        );
+                      },
                     ),
 
                     const SizedBox(height: 24),

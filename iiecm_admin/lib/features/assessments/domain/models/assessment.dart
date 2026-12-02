@@ -6,7 +6,7 @@ class Assessment {
   final String description;
   final String? categoryId;
   final String? categoryName;
-  final String type; // 'mcq', 'quiz'
+  final String type; // 'mcq', 'quiz', 'exam'
   final int totalMarks;
   final int passingMarks;
   final int durationMinutes;
@@ -15,7 +15,11 @@ class Assessment {
   final String createdBy;
   final DateTime createdAt;
   final DateTime? updatedAt;
+  final String? attachmentUrl;
+  final String? attachmentName;
   final List<Question> questions;
+  final List<String> courseIds;
+  final List<String> courseTitles;
   final int questionCount;
   final int totalAttempts;
   final int passedAttempts;
@@ -35,7 +39,11 @@ class Assessment {
     this.createdBy = 'admin',
     required this.createdAt,
     this.updatedAt,
+    this.attachmentUrl,
+    this.attachmentName,
     this.questions = const [],
+    this.courseIds = const [],
+    this.courseTitles = const [],
     this.questionCount = 0,
     this.totalAttempts = 0,
     this.passedAttempts = 0,
@@ -49,6 +57,8 @@ class Assessment {
     Map<String, dynamic> json, {
     String? categoryName,
     List<Question> questions = const [],
+    List<String> courseIds = const [],
+    List<String> courseTitles = const [],
     int questionCount = 0,
     int totalAttempts = 0,
     int passedAttempts = 0,
@@ -80,7 +90,11 @@ class Assessment {
       updatedAt: json['updated_at'] != null
           ? DateTime.tryParse(json['updated_at'].toString())
           : null,
+      attachmentUrl: json['attachment_url']?.toString(),
+      attachmentName: json['attachment_name']?.toString(),
       questions: questions,
+      courseIds: courseIds,
+      courseTitles: courseTitles,
       questionCount: questionCount > 0 ? questionCount : questions.length,
       totalAttempts: totalAttempts,
       passedAttempts: passedAttempts,
@@ -104,6 +118,12 @@ class Assessment {
     if (scheduledAt != null) {
       map['scheduled_at'] = scheduledAt!.toIso8601String();
     }
+    if (attachmentUrl != null && attachmentUrl!.isNotEmpty) {
+      map['attachment_url'] = attachmentUrl;
+    }
+    if (attachmentName != null && attachmentName!.isNotEmpty) {
+      map['attachment_name'] = attachmentName;
+    }
     if (includeId && id.isNotEmpty) {
       map['id'] = id;
     }
@@ -125,7 +145,11 @@ class Assessment {
     String? createdBy,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? attachmentUrl,
+    String? attachmentName,
     List<Question>? questions,
+    List<String>? courseIds,
+    List<String>? courseTitles,
     int? questionCount,
     int? totalAttempts,
     int? passedAttempts,
@@ -145,7 +169,11 @@ class Assessment {
       createdBy: createdBy ?? this.createdBy,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      attachmentUrl: attachmentUrl ?? this.attachmentUrl,
+      attachmentName: attachmentName ?? this.attachmentName,
       questions: questions ?? this.questions,
+      courseIds: courseIds ?? this.courseIds,
+      courseTitles: courseTitles ?? this.courseTitles,
       questionCount: questionCount ?? this.questionCount,
       totalAttempts: totalAttempts ?? this.totalAttempts,
       passedAttempts: passedAttempts ?? this.passedAttempts,

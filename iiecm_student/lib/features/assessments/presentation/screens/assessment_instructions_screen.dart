@@ -7,6 +7,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../shared/widgets/app_button.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../../shared/widgets/task_attachment_banner.dart';
 import '../../domain/models/student_assessment.dart';
 import '../providers/assessments_provider.dart';
 
@@ -790,6 +791,13 @@ class AssessmentInstructionsScreen extends ConsumerWidget {
             isDark,
             isLast: true,
           ),
+          if (assessment.attachmentUrl != null &&
+              assessment.attachmentUrl!.trim().isNotEmpty)
+            TaskAttachmentBanner(
+              attachmentUrl: assessment.attachmentUrl!,
+              attachmentName: assessment.attachmentName,
+              contextLabel: 'Assessment Reference Material',
+            ),
         ],
       ),
     );

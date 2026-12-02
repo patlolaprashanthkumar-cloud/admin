@@ -20,6 +20,7 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
       var query = client.from('assessments').select('*').inFilter('type', [
         'mcq',
         'quiz',
+        'exam',
       ]);
 
       if (status != null && status.isNotEmpty && status != 'all') {
@@ -75,10 +76,40 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
         );
       }
 
+      // Course links map
+      final Map<String, List<String>> courseIdMap = {};
+      final Map<String, List<String>> courseTitleMap = {};
+      try {
+        final links = await client
+            .from('assessment_course_assignments')
+            .select('assessment_id, courses(id, title)');
+        for (final l in links) {
+          final aId = l['assessment_id']?.toString() ?? '';
+          final cObj = l['courses'];
+          if (aId.isNotEmpty && cObj is Map) {
+            final cId = cObj['id']?.toString() ?? '';
+            final cTitle = cObj['title']?.toString() ?? '';
+            if (cId.isNotEmpty) {
+              courseIdMap.putIfAbsent(aId, () => []).add(cId);
+            }
+            if (cTitle.isNotEmpty) {
+              courseTitleMap.putIfAbsent(aId, () => []).add(cTitle);
+            }
+          }
+        }
+      } catch (e) {
+        developer.log(
+          'Error loading assessment course links: $e',
+          name: 'SupabaseAssessmentRepository',
+        );
+      }
+
       List<Assessment> assessments = rows.map((r) {
         final aId = r['id']?.toString() ?? '';
         return Assessment.fromJson(
           r as Map<String, dynamic>,
+          courseIds: courseIdMap[aId] ?? const [],
+          courseTitles: courseTitleMap[aId] ?? const [],
           questionCount: questionCounts[aId] ?? 0,
           totalAttempts: totalAttempts[aId] ?? 0,
           passedAttempts: passedAttempts[aId] ?? 0,
@@ -89,7 +120,8 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
         final q = searchQuery.trim().toLowerCase();
         assessments = assessments.where((a) {
           return a.title.toLowerCase().contains(q) ||
-              a.description.toLowerCase().contains(q);
+              a.description.toLowerCase().contains(q) ||
+              a.courseTitles.any((t) => t.toLowerCase().contains(q));
         }).toList();
       }
 
@@ -119,6 +151,24 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
 
       final questions = await getAssessmentQuestions(id);
 
+      final List<String> courseIds = [];
+      final List<String> courseTitles = [];
+      try {
+        final links = await client
+            .from('assessment_course_assignments')
+            .select('courses(id, title)')
+            .eq('assessment_id', id);
+        for (final l in links) {
+          final cObj = l['courses'];
+          if (cObj is Map) {
+            final cId = cObj['id']?.toString() ?? '';
+            final cTitle = cObj['title']?.toString() ?? '';
+            if (cId.isNotEmpty) courseIds.add(cId);
+            if (cTitle.isNotEmpty) courseTitles.add(cTitle);
+          }
+        }
+      } catch (_) {}
+
       int attempts = 0;
       int passed = 0;
       try {
@@ -133,6 +183,8 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
       return Assessment.fromJson(
         aRow,
         questions: questions,
+        courseIds: courseIds,
+        courseTitles: courseTitles,
         questionCount: questions.length,
         totalAttempts: attempts,
         passedAttempts: passed,
@@ -147,7 +199,10 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
   }
 
   @override
-  Future<Assessment> createAssessment(Assessment assessment) async {
+  Future<Assessment> createAssessment(
+    Assessment assessment, {
+    List<String> courseIds = const [],
+  }) async {
     final client = AppSupabase.client;
 
     try {
@@ -161,7 +216,16 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
         throw Exception('Failed to insert assessment.');
       }
 
-      return Assessment.fromJson(inserted.first as Map<String, dynamic>);
+      final newId = inserted.first['id'].toString();
+      if (courseIds.isNotEmpty) {
+        final linkPayload = courseIds
+            .map((cId) => {'assessment_id': newId, 'course_id': cId})
+            .toList();
+        await client.from('assessment_course_assignments').insert(linkPayload);
+      }
+
+      return (await getAssessmentById(newId)) ??
+          Assessment.fromJson(inserted.first as Map<String, dynamic>);
     } catch (e) {
       developer.log(
         'Error in createAssessment: $e',
@@ -172,12 +236,31 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
   }
 
   @override
-  Future<Assessment> updateAssessment(Assessment assessment) async {
+  Future<Assessment> updateAssessment(
+    Assessment assessment, {
+    List<String>? courseIds,
+  }) async {
     final client = AppSupabase.client;
 
     try {
       final payload = assessment.toJson();
       await client.from('assessments').update(payload).eq('id', assessment.id);
+
+      if (courseIds != null) {
+        await client
+            .from('assessment_course_assignments')
+            .delete()
+            .eq('assessment_id', assessment.id);
+        if (courseIds.isNotEmpty) {
+          final linkPayload = courseIds
+              .map((cId) => {'assessment_id': assessment.id, 'course_id': cId})
+              .toList();
+          await client
+              .from('assessment_course_assignments')
+              .insert(linkPayload);
+        }
+      }
+
       return (await getAssessmentById(assessment.id)) ?? assessment;
     } catch (e) {
       developer.log(
@@ -210,6 +293,17 @@ class SupabaseAssessmentRepository implements AssessmentRepository {
           .from('assessment_questions')
           .delete()
           .eq('assessment_id', id);
+      await client
+          .from('assessment_course_assignments')
+          .delete()
+          .eq('assessment_id', id);
+      try {
+        await client.from('notifications').delete().inFilter('action_url', [
+          '/assessments/$id',
+          '/assessments/$id/attempt',
+          '/assignments/$id',
+        ]);
+      } catch (_) {}
       await client.from('assessments').delete().eq('id', id);
     } catch (e) {
       developer.log(

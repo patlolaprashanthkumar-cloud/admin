@@ -4,25 +4,34 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/date_formatter.dart';
+import '../../../../core/widgets/task_attachment_picker.dart';
 import '../../../courses/presentation/providers/courses_provider.dart';
 import '../../domain/models/assignment.dart';
 import '../providers/assignment_provider.dart';
 
 class CreateAssignmentSheet extends ConsumerStatefulWidget {
   final Assignment? existingAssignment;
+  final String? initialCourseId;
 
-  const CreateAssignmentSheet({super.key, this.existingAssignment});
+  const CreateAssignmentSheet({
+    super.key,
+    this.existingAssignment,
+    this.initialCourseId,
+  });
 
   static Future<bool?> show(
     BuildContext context, {
     Assignment? existingAssignment,
+    String? initialCourseId,
   }) {
     return showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) =>
-          CreateAssignmentSheet(existingAssignment: existingAssignment),
+      builder: (ctx) => CreateAssignmentSheet(
+        existingAssignment: existingAssignment,
+        initialCourseId: initialCourseId,
+      ),
     );
   }
 
@@ -45,6 +54,8 @@ class _CreateAssignmentSheetState extends ConsumerState<CreateAssignmentSheet> {
   TimeOfDay _deadlineTime = const TimeOfDay(hour: 23, minute: 59);
 
   final Set<String> _selectedCourseIds = {};
+  String? _attachmentUrl;
+  String? _attachmentName;
   bool _isSubmitting = false;
 
   bool get isEditing => widget.existingAssignment != null;
@@ -61,8 +72,10 @@ class _CreateAssignmentSheetState extends ConsumerState<CreateAssignmentSheet> {
     _passingMarksController = TextEditingController(
       text: a != null ? a.passingMarks.toString() : '40',
     );
-    _type = a?.type ?? 'assignment';
+    _type = 'assignment';
     _status = a?.status ?? 'active';
+    _attachmentUrl = a?.attachmentUrl;
+    _attachmentName = a?.attachmentName;
 
     if (a != null) {
       if (a.deadline != null) {
@@ -73,6 +86,9 @@ class _CreateAssignmentSheetState extends ConsumerState<CreateAssignmentSheet> {
         );
       }
       _selectedCourseIds.addAll(a.assignedCourses.map((c) => c.id));
+    } else if (widget.initialCourseId != null &&
+        widget.initialCourseId!.isNotEmpty) {
+      _selectedCourseIds.add(widget.initialCourseId!);
     }
   }
 
@@ -135,6 +151,8 @@ class _CreateAssignmentSheetState extends ConsumerState<CreateAssignmentSheet> {
         status: _status,
         deadline: _combinedDeadline,
         createdAt: widget.existingAssignment?.createdAt ?? DateTime.now(),
+        attachmentUrl: _attachmentUrl,
+        attachmentName: _attachmentName,
       );
 
       bool success;
@@ -346,10 +364,6 @@ class _CreateAssignmentSheetState extends ConsumerState<CreateAssignmentSheet> {
                                 value: 'assignment',
                                 child: Text('Assignment'),
                               ),
-                              DropdownMenuItem(
-                                value: 'project',
-                                child: Text('Project'),
-                              ),
                             ],
                             onChanged: (val) {
                               if (val != null) {
@@ -506,6 +520,19 @@ class _CreateAssignmentSheetState extends ConsumerState<CreateAssignmentSheet> {
                           ),
                         ),
                       ],
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    TaskAttachmentPicker(
+                      initialUrl: _attachmentUrl,
+                      initialName: _attachmentName,
+                      onChanged: (att) {
+                        setState(() {
+                          _attachmentUrl = att.url;
+                          _attachmentName = att.name;
+                        });
+                      },
                     ),
 
                     const SizedBox(height: 20),

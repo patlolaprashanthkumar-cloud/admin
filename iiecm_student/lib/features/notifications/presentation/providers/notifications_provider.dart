@@ -50,7 +50,7 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
       _channel = AppSupabase.client
           .channel('student_notifications_$_userId')
           .onPostgresChanges(
-            event: sb.PostgresChangeEvent.insert,
+            event: sb.PostgresChangeEvent.all,
             schema: 'public',
             table: 'notifications',
             callback: (_) => loadNotifications(isRefresh: true),
@@ -84,9 +84,11 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
     }
 
     try {
-      final notifications = await _repository.getStudentNotifications(
+      final notifications = (await _repository.getStudentNotifications(
         userId: _userId,
-      );
+      ))
+          .where((n) => n.isFeeRelated || !n.read)
+          .toList();
 
       state = state.copyWith(
         status: NotificationsStatus.loaded,
@@ -106,11 +108,17 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
     state = state.copyWith(selectedCategory: category);
   }
 
-  /// Marks a specific notification as read in database (if personal) and locally in state
+  /// Marks a specific notification as read in database and removes non-fee notifications
   Future<void> markAsRead(StudentNotification notification) async {
     final updatedReadIds = Set<String>.from(state.localReadIds)
       ..add(notification.id);
-    state = state.copyWith(localReadIds: updatedReadIds);
+    final updatedNotifications = state.notifications
+        .where((n) => n.id != notification.id || n.isFeeRelated)
+        .toList();
+    state = state.copyWith(
+      notifications: updatedNotifications,
+      localReadIds: updatedReadIds,
+    );
 
     if (_userId != null) {
       await _repository.markAsRead(
@@ -120,10 +128,16 @@ class NotificationsNotifier extends StateNotifier<NotificationsState> {
     }
   }
 
-  /// Marks all current notifications as read
+  /// Marks all current notifications as read and keeps only fee-related notifications
   Future<void> markAllAsRead() async {
     final allIds = state.notifications.map((n) => n.id).toSet();
-    state = state.copyWith(localReadIds: {...state.localReadIds, ...allIds});
+    final remainingFeeItems = state.notifications
+        .where((n) => n.isFeeRelated)
+        .toList();
+    state = state.copyWith(
+      notifications: remainingFeeItems,
+      localReadIds: {...state.localReadIds, ...allIds},
+    );
 
     if (_userId != null && _userId.isNotEmpty) {
       await _repository.markAllAsRead(userId: _userId);

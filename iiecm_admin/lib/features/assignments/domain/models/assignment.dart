@@ -27,6 +27,8 @@ class Assignment {
   final String createdBy;
   final DateTime createdAt;
   final DateTime? updatedAt;
+  final String? attachmentUrl;
+  final String? attachmentName;
   final List<AssignmentCourseRef> assignedCourses;
   final int totalSubmissions;
   final int gradedSubmissions;
@@ -46,6 +48,8 @@ class Assignment {
     this.createdBy = 'admin',
     required this.createdAt,
     this.updatedAt,
+    this.attachmentUrl,
+    this.attachmentName,
     this.assignedCourses = const [],
     this.totalSubmissions = 0,
     this.gradedSubmissions = 0,
@@ -90,6 +94,8 @@ class Assignment {
       updatedAt: json['updated_at'] != null
           ? DateTime.tryParse(json['updated_at'].toString())
           : null,
+      attachmentUrl: json['attachment_url']?.toString(),
+      attachmentName: json['attachment_name']?.toString(),
       assignedCourses: assignedCourses,
       totalSubmissions: totalSubmissions,
       gradedSubmissions: gradedSubmissions,
@@ -113,6 +119,12 @@ class Assignment {
     if (deadline != null) {
       map['scheduled_at'] = deadline!.toIso8601String();
     }
+    if (attachmentUrl != null && attachmentUrl!.isNotEmpty) {
+      map['attachment_url'] = attachmentUrl;
+    }
+    if (attachmentName != null && attachmentName!.isNotEmpty) {
+      map['attachment_name'] = attachmentName;
+    }
     if (includeId && id.isNotEmpty) {
       map['id'] = id;
     }
@@ -134,6 +146,8 @@ class Assignment {
     String? createdBy,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? attachmentUrl,
+    String? attachmentName,
     List<AssignmentCourseRef>? assignedCourses,
     int? totalSubmissions,
     int? gradedSubmissions,
@@ -153,6 +167,8 @@ class Assignment {
       createdBy: createdBy ?? this.createdBy,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      attachmentUrl: attachmentUrl ?? this.attachmentUrl,
+      attachmentName: attachmentName ?? this.attachmentName,
       assignedCourses: assignedCourses ?? this.assignedCourses,
       totalSubmissions: totalSubmissions ?? this.totalSubmissions,
       gradedSubmissions: gradedSubmissions ?? this.gradedSubmissions,

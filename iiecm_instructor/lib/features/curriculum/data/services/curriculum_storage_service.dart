@@ -1,9 +1,26 @@
 import 'dart:developer' as developer;
-import 'dart:typed_data';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../../core/network/supabase_client.dart';
+
+/// Represents a media file selected from the instructor's device.
+class PickedMediaFile {
+  final String name;
+  final String? path;
+  final Uint8List? bytes;
+  final int sizeBytes;
+
+  const PickedMediaFile({
+    required this.name,
+    this.path,
+    this.bytes,
+    required this.sizeBytes,
+  });
+}
 
 /// Service responsible for uploading and managing curriculum media assets in Supabase Storage for instructors.
 class CurriculumStorageService {
@@ -14,13 +31,56 @@ class CurriculumStorageService {
     'materials',
     'resources',
     'documents',
+    'recordings',
   ];
 
-  /// Uploads media file bytes to Supabase storage and returns the public URL.
+  /// Formats a byte length into a concise human-readable string.
+  static String formatFileSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+  }
+
+  /// Opens the platform file picker and resolves metadata / bytes safely.
+  static Future<PickedMediaFile?> pickMedia({
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+  }) async {
+    final file = await FilePicker.pickFile(
+      type: type,
+      allowedExtensions: allowedExtensions,
+    );
+    if (file == null) return null;
+
+    Uint8List? bytes;
+    final hasPath = !kIsWeb && file.path != null && file.path!.isNotEmpty;
+    if (!hasPath) {
+      try {
+        bytes = await file.readAsBytes();
+      } catch (_) {}
+    }
+
+    final length =
+        file.lengthSync() ?? (await file.length()) ?? (bytes?.length ?? 0);
+
+    return PickedMediaFile(
+      name: file.name,
+      path: file.path,
+      bytes: bytes,
+      sizeBytes: length,
+    );
+  }
+
+  /// Uploads media file (via file path stream or bytes) to Supabase storage and returns the public URL.
   static Future<String> uploadMedia({
-    required Uint8List bytes,
+    Uint8List? bytes,
+    String? filePath,
     required String fileName,
     String? mimeType,
+    String storageFolder = 'lessons',
   }) async {
     if (!AppSupabase.isInitialized) {
       throw StateError(
@@ -28,23 +88,61 @@ class CurriculumStorageService {
       );
     }
 
+    final hasFilePath = !kIsWeb && filePath != null && filePath.isNotEmpty;
+    Uint8List? resolvedBytes = bytes;
+    if (!hasFilePath && (resolvedBytes == null || resolvedBytes.isEmpty)) {
+      if (filePath != null && filePath.isNotEmpty) {
+        resolvedBytes = await File(filePath).readAsBytes();
+      }
+    }
+
+    if (!hasFilePath && (resolvedBytes == null || resolvedBytes.isEmpty)) {
+      throw ArgumentError('No file data available to upload.');
+    }
+
     final contentType = mimeType ?? getMimeType(fileName);
     final sanitizedFileName = sanitizeFileName(fileName);
     final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final storagePath = 'lessons/${timestamp}_$sanitizedFileName';
+    final folder = storageFolder.trim().isEmpty ? 'lessons' : storageFolder.trim();
+    final storagePath = '$folder/${timestamp}_$sanitizedFileName';
 
+    final orderedBuckets = <String>[
+      if (folder == 'recordings') 'recordings',
+      ...candidateBuckets,
+    ];
+    try {
+      final buckets = await AppSupabase.client.storage.listBuckets();
+      for (final b in buckets) {
+        if (b.id.isNotEmpty && !orderedBuckets.contains(b.id)) {
+          orderedBuckets.add(b.id);
+        }
+      }
+    } catch (_) {}
+
+    final triedBuckets = orderedBuckets.toSet().toList();
     Object? lastError;
 
-    for (final bucket in candidateBuckets) {
+    for (final bucket in triedBuckets) {
       try {
-        await AppSupabase.client.storage.from(bucket).uploadBinary(
-          storagePath,
-          bytes,
-          fileOptions: FileOptions(
-            contentType: contentType,
-            upsert: true,
-          ),
-        );
+        if (hasFilePath) {
+          await AppSupabase.client.storage.from(bucket).upload(
+            storagePath,
+            File(filePath),
+            fileOptions: FileOptions(
+              contentType: contentType,
+              upsert: true,
+            ),
+          );
+        } else {
+          await AppSupabase.client.storage.from(bucket).uploadBinary(
+            storagePath,
+            resolvedBytes!,
+            fileOptions: FileOptions(
+              contentType: contentType,
+              upsert: true,
+            ),
+          );
+        }
 
         final publicUrl = AppSupabase.client.storage
             .from(bucket)
@@ -66,7 +164,7 @@ class CurriculumStorageService {
     }
 
     throw StateError(
-      'Failed to upload media to storage buckets ($candidateBuckets): $lastError',
+      'Unable to upload media to Supabase Storage ($triedBuckets). Ensure migration 20261202000002 is pushed so the "curriculum" and "recordings" buckets exist. Details: $lastError',
     );
   }
 

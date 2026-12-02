@@ -276,6 +276,12 @@ class SupabaseAssignmentRepository implements AssignmentRepository {
           .from('assessment_course_assignments')
           .delete()
           .eq('assessment_id', id);
+      try {
+        await client.from('notifications').delete().inFilter('action_url', [
+          '/assignments/$id',
+          '/assessments/$id',
+        ]);
+      } catch (_) {}
       await client.from('assessments').delete().eq('id', id);
     } catch (e) {
       developer.log(

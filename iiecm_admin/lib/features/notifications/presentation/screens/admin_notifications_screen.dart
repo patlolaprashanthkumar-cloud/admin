@@ -66,6 +66,19 @@ class AdminNotificationsState {
   }
 }
 
+bool isFeeRelatedNotification(Map<String, dynamic> n) {
+  final type = n['type']?.toString().toLowerCase().trim() ?? '';
+  if (type == 'payment') return true;
+  final text =
+      '${n['title'] ?? ''} ${n['message'] ?? ''} ${n['action_url'] ?? ''}'
+          .toLowerCase();
+  return text.contains('fee') ||
+      text.contains('payment') ||
+      text.contains('invoice') ||
+      text.contains('tuition') ||
+      text.contains('receipt');
+}
+
 class AdminNotificationsNotifier extends StateNotifier<AdminNotificationsState> {
   final Ref _ref;
 
@@ -85,7 +98,7 @@ class AdminNotificationsNotifier extends StateNotifier<AdminNotificationsState> 
           .limit(100);
       final list = List<Map<String, dynamic>>.from(
         rows.map((r) => Map<String, dynamic>.from(r as Map)),
-      );
+      ).where((n) => n['read'] != true || isFeeRelatedNotification(n)).toList();
       state = state.copyWith(items: list, isLoading: false, clearError: true);
     } catch (e) {
       developer.log(
@@ -103,6 +116,7 @@ class AdminNotificationsNotifier extends StateNotifier<AdminNotificationsState> 
   Future<void> markAsRead(String id) async {
     state = state.copyWith(
       items: state.items
+          .where((item) => item['id'] != id || isFeeRelatedNotification(item))
           .map((item) => item['id'] == id ? {...item, 'read': true} : item)
           .toList(),
     );
@@ -129,7 +143,10 @@ class AdminNotificationsNotifier extends StateNotifier<AdminNotificationsState> 
 
   Future<void> markAllAsRead() async {
     state = state.copyWith(
-      items: state.items.map((item) => {...item, 'read': true}).toList(),
+      items: state.items
+          .where(isFeeRelatedNotification)
+          .map((item) => {...item, 'read': true})
+          .toList(),
     );
     try {
       try {

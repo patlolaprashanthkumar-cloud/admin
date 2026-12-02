@@ -212,6 +212,7 @@ class DashboardScreen extends ConsumerWidget {
             await ref.read(dashboardStatsProvider.future);
           },
           child: ResponsiveLayout(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(
                 parent: BouncingScrollPhysics(),
@@ -799,57 +800,104 @@ class DashboardScreen extends ConsumerWidget {
               ),
             ],
           ),
-          child: Column(
-            children: [
-              _buildActivityRow(
-                icon: Icons.person_outline_rounded,
-                iconColor: AppColors.primaryNavy,
-                title: 'New student registered',
-                subtitle: stats.recentStudents.isNotEmpty
-                    ? stats.recentStudents.first.fullName
-                    : 'Rahul Sharma',
-                time: '2 min ago',
-                isDark: isDark,
-                theme: theme,
-                onTap: () => context.go('/students'),
-              ),
-              Divider(
-                height: 1,
-                color: isDark ? AppColors.darkBorder : AppColors.borderNeutral,
-              ),
-              _buildActivityRow(
-                icon: Icons.credit_card_outlined,
-                iconColor: AppColors.accentOrange,
-                title: 'Payment received',
-                subtitle: stats.verifiedRevenue > 0
-                    ? '₹5,000 from Priya Reddy'
-                    : 'Fee payment verified',
-                time: '5 min ago',
-                isDark: isDark,
-                theme: theme,
-                onTap: () => context.go('/payments'),
-              ),
-              Divider(
-                height: 1,
-                color: isDark ? AppColors.darkBorder : AppColors.borderNeutral,
-              ),
-              _buildActivityRow(
-                icon: Icons.menu_book_outlined,
-                iconColor: AppColors.secondaryBlue,
-                title: 'New course published',
-                subtitle: stats.recentEnrollments.isNotEmpty
-                    ? stats.recentEnrollments.first.courseTitle
-                    : 'Data Science Fundamentals',
-                time: '10 min ago',
-                isDark: isDark,
-                theme: theme,
-                onTap: () => context.go('/courses'),
-              ),
-            ],
-          ),
+          child: stats.recentActivities.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 22,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.history_toggle_off_rounded,
+                        size: 20,
+                        color: AppColors.textMuted,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'No recent institutional activity recorded yet.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : Column(
+                  children: [
+                    for (
+                      int i = 0;
+                      i < stats.recentActivities.length;
+                      i++
+                    ) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          color: isDark
+                              ? AppColors.darkBorder
+                              : AppColors.borderNeutral,
+                        ),
+                      _buildActivityRow(
+                        icon: _activityIcon(stats.recentActivities[i].kind),
+                        iconColor: _activityColor(
+                          stats.recentActivities[i].kind,
+                        ),
+                        title: stats.recentActivities[i].title,
+                        subtitle: stats.recentActivities[i].subtitle,
+                        time: _formatActivityTime(
+                          stats.recentActivities[i].timestamp,
+                        ),
+                        isDark: isDark,
+                        theme: theme,
+                        onTap: () =>
+                            context.go(stats.recentActivities[i].route),
+                      ),
+                    ],
+                  ],
+                ),
         ),
       ],
     );
+  }
+
+  IconData _activityIcon(String kind) {
+    switch (kind) {
+      case 'student':
+        return Icons.person_outline_rounded;
+      case 'payment':
+        return Icons.credit_card_outlined;
+      case 'course':
+        return Icons.menu_book_outlined;
+      case 'enrollment':
+        return Icons.school_outlined;
+      default:
+        return Icons.notifications_none_rounded;
+    }
+  }
+
+  Color _activityColor(String kind) {
+    switch (kind) {
+      case 'student':
+        return AppColors.primaryNavy;
+      case 'payment':
+        return AppColors.accentOrange;
+      case 'course':
+      case 'enrollment':
+        return AppColors.secondaryBlue;
+      default:
+        return AppColors.primaryNavy;
+    }
+  }
+
+  String _formatActivityTime(DateTime timestamp) {
+    final diff = DateTime.now().difference(timestamp.toLocal());
+    if (diff.inSeconds < 60) return 'Just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
+    if (diff.inHours < 24) return '${diff.inHours} hr ago';
+    if (diff.inDays < 7) return '${diff.inDays}d ago';
+    return '${timestamp.day}/${timestamp.month}/${timestamp.year}';
   }
 
   Widget _buildActivityRow({
