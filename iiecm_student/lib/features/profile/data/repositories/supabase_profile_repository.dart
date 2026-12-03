@@ -20,10 +20,12 @@ class SupabaseProfileRepository implements ProfileRepository {
     required String studentRecordId,
     required String fullName,
     required String phone,
-    String? qualification,
-    String? educationLevel,
-    String? preferredCategory,
+    String? alternatePhone,
+    String? permanentAddress,
     String? city,
+    String? emergencyContactName,
+    String? emergencyContactRelation,
+    String? emergencyContactPhone,
   }) async {
     if (!AppSupabase.isInitialized) {
       throw const UnconfiguredAuthException();
@@ -48,15 +50,21 @@ class SupabaseProfileRepository implements ProfileRepository {
           .eq('id', userId)
           .timeout(const Duration(seconds: 10));
 
-      // 2. Update public.students personal contact details (allowed under RLS: profile_id = auth.uid())
+      // 2. Update public.students contact & emergency contact details ONLY
+      // (Academic Credentials & Program columns are registry-locked)
       final studentPayload = <String, dynamic>{
         'full_name': trimmedName,
         'phone': trimmedPhone,
-        if (qualification != null) 'qualification': qualification.trim(),
-        if (educationLevel != null) 'education_level': educationLevel.trim(),
-        if (preferredCategory != null)
-          'preferred_category': preferredCategory.trim(),
+        if (alternatePhone != null) 'alternate_phone': alternatePhone.trim(),
+        if (permanentAddress != null)
+          'permanent_address': permanentAddress.trim(),
         if (city != null) 'city': city.trim(),
+        if (emergencyContactName != null)
+          'emergency_contact_name': emergencyContactName.trim(),
+        if (emergencyContactRelation != null)
+          'emergency_contact_relation': emergencyContactRelation.trim(),
+        if (emergencyContactPhone != null)
+          'emergency_contact_phone': emergencyContactPhone.trim(),
       };
 
       await _client

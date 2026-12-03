@@ -15,6 +15,11 @@ class FakeProfileRepository implements ProfileRepository {
   bool passwordShouldFail = false;
   String? lastUpdatedName;
   String? lastUpdatedPhone;
+  String? lastUpdatedAlternatePhone;
+  String? lastUpdatedAddress;
+  String? lastUpdatedEmergencyName;
+  String? lastUpdatedEmergencyRelation;
+  String? lastUpdatedEmergencyPhone;
   String? lastUpdatedPassword;
 
   @override
@@ -23,16 +28,23 @@ class FakeProfileRepository implements ProfileRepository {
     required String studentRecordId,
     required String fullName,
     required String phone,
-    String? qualification,
-    String? educationLevel,
-    String? preferredCategory,
+    String? alternatePhone,
+    String? permanentAddress,
     String? city,
+    String? emergencyContactName,
+    String? emergencyContactRelation,
+    String? emergencyContactPhone,
   }) async {
     if (shouldFail) {
       throw Exception('Simulated database update failure');
     }
     lastUpdatedName = fullName;
     lastUpdatedPhone = phone;
+    lastUpdatedAlternatePhone = alternatePhone;
+    lastUpdatedAddress = permanentAddress;
+    lastUpdatedEmergencyName = emergencyContactName;
+    lastUpdatedEmergencyRelation = emergencyContactRelation;
+    lastUpdatedEmergencyPhone = emergencyContactPhone;
 
     return StudentProfile(
       userId: userId,
@@ -42,10 +54,17 @@ class FakeProfileRepository implements ProfileRepository {
       email: 'anita.roy@iiecm.org',
       role: 'student',
       phone: phone,
+      alternatePhone: alternatePhone,
+      permanentAddress: permanentAddress,
+      city: city,
+      emergencyContactName: emergencyContactName,
+      emergencyContactRelation: emergencyContactRelation,
+      emergencyContactPhone: emergencyContactPhone,
       accountStatus: 'active',
-      qualification: qualification ?? 'MBBS',
-      educationLevel: educationLevel ?? 'Postgraduate',
-      preferredCategory: preferredCategory ?? 'Emergency Medicine',
+      qualification: 'MBBS, MD',
+      educationLevel: 'Postgraduate',
+      preferredCategory: 'Emergency Medicine',
+      subscriptionPlan: '2026 Emergency Residency',
     );
   }
 
@@ -148,8 +167,26 @@ void main() {
           find.text('Institutional Registered Email (Locked)'),
           findsOneWidget,
         );
+        expect(
+          find.text('Academic Credentials & Program (Registry Locked)'),
+          findsOneWidget,
+        );
 
-        // Verify editable text field values
+        // Verify academic credentials & program are NOT editable TextFormFields
+        expect(
+          find.widgetWithText(TextFormField, 'MBBS, MD'),
+          findsNothing,
+        );
+        expect(
+          find.widgetWithText(TextFormField, 'Postgraduate'),
+          findsNothing,
+        );
+        expect(
+          find.widgetWithText(TextFormField, 'Emergency Medicine'),
+          findsNothing,
+        );
+
+        // Verify editable contact & emergency fields exist
         expect(
           find.widgetWithText(TextFormField, 'Dr. Anita Roy'),
           findsOneWidget,
@@ -158,6 +195,37 @@ void main() {
           find.widgetWithText(TextFormField, '+91 9876543210'),
           findsOneWidget,
         );
+
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Alternate Phone'),
+          '+91 9000011111',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Permanent Address'),
+          '12 Residency Road, Bengaluru',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Emergency Contact Name'),
+          'Dr. Rajesh Roy',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Relationship to Scholar'),
+          'Father',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Emergency Phone'),
+          '+91 9888877777',
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Save Changes'));
+        await tester.pumpAndSettle();
+
+        expect(fakeRepo.lastUpdatedAlternatePhone, '+91 9000011111');
+        expect(fakeRepo.lastUpdatedAddress, '12 Residency Road, Bengaluru');
+        expect(fakeRepo.lastUpdatedEmergencyName, 'Dr. Rajesh Roy');
+        expect(fakeRepo.lastUpdatedEmergencyRelation, 'Father');
+        expect(fakeRepo.lastUpdatedEmergencyPhone, '+91 9888877777');
       },
     );
 

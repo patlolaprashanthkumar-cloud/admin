@@ -21,6 +21,24 @@ class StudentProfile {
   /// Contact phone number
   final String? phone;
 
+  /// Optional alternate contact phone number
+  final String? alternatePhone;
+
+  /// Residential / permanent address
+  final String? permanentAddress;
+
+  /// City of residence
+  final String? city;
+
+  /// Emergency contact full name
+  final String? emergencyContactName;
+
+  /// Relationship of emergency contact to scholar
+  final String? emergencyContactRelation;
+
+  /// Emergency contact phone number
+  final String? emergencyContactPhone;
+
   /// Profile photo or avatar URL
   final String? avatarUrl;
 
@@ -56,6 +74,12 @@ class StudentProfile {
     required this.email,
     required this.role,
     this.phone,
+    this.alternatePhone,
+    this.permanentAddress,
+    this.city,
+    this.emergencyContactName,
+    this.emergencyContactRelation,
+    this.emergencyContactPhone,
     this.avatarUrl,
     required this.accountStatus,
     this.educationLevel,
@@ -97,6 +121,18 @@ class StudentProfile {
     final phone =
         (studentMap['phone']?.toString() ?? profileMap['phone']?.toString())
             ?.trim();
+    final alternatePhone = studentMap['alternate_phone']?.toString().trim();
+    final permanentAddress =
+        (studentMap['permanent_address']?.toString() ??
+                studentMap['address']?.toString())
+            ?.trim();
+    final city = studentMap['city']?.toString().trim();
+    final emergencyContactName =
+        studentMap['emergency_contact_name']?.toString().trim();
+    final emergencyContactRelation =
+        studentMap['emergency_contact_relation']?.toString().trim();
+    final emergencyContactPhone =
+        studentMap['emergency_contact_phone']?.toString().trim();
     final avatarUrl = profileMap['avatar_url']?.toString().trim();
     final accountStatus = (studentMap['account_status']?.toString() ?? 'active')
         .toLowerCase()
@@ -130,6 +166,12 @@ class StudentProfile {
       email: email,
       role: role,
       phone: phone,
+      alternatePhone: alternatePhone,
+      permanentAddress: permanentAddress,
+      city: city,
+      emergencyContactName: emergencyContactName,
+      emergencyContactRelation: emergencyContactRelation,
+      emergencyContactPhone: emergencyContactPhone,
       avatarUrl: avatarUrl,
       accountStatus: accountStatus,
       educationLevel: educationLevel,

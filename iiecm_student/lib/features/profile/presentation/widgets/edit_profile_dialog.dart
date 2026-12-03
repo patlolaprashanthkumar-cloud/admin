@@ -26,23 +26,31 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
 
   late final TextEditingController _nameController;
   late final TextEditingController _phoneController;
-  late final TextEditingController _qualificationController;
-  late final TextEditingController _educationLevelController;
-  late final TextEditingController _categoryController;
+  late final TextEditingController _alternatePhoneController;
+  late final TextEditingController _permanentAddressController;
+  late final TextEditingController _emergencyNameController;
+  late final TextEditingController _emergencyRelationController;
+  late final TextEditingController _emergencyPhoneController;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.student.fullName);
     _phoneController = TextEditingController(text: widget.student.phone ?? '');
-    _qualificationController = TextEditingController(
-      text: widget.student.qualification ?? '',
+    _alternatePhoneController = TextEditingController(
+      text: widget.student.alternatePhone ?? '',
     );
-    _educationLevelController = TextEditingController(
-      text: widget.student.educationLevel ?? '',
+    _permanentAddressController = TextEditingController(
+      text: widget.student.permanentAddress ?? '',
     );
-    _categoryController = TextEditingController(
-      text: widget.student.preferredCategory ?? '',
+    _emergencyNameController = TextEditingController(
+      text: widget.student.emergencyContactName ?? '',
+    );
+    _emergencyRelationController = TextEditingController(
+      text: widget.student.emergencyContactRelation ?? '',
+    );
+    _emergencyPhoneController = TextEditingController(
+      text: widget.student.emergencyContactPhone ?? '',
     );
   }
 
@@ -50,9 +58,11 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
-    _qualificationController.dispose();
-    _educationLevelController.dispose();
-    _categoryController.dispose();
+    _alternatePhoneController.dispose();
+    _permanentAddressController.dispose();
+    _emergencyNameController.dispose();
+    _emergencyRelationController.dispose();
+    _emergencyPhoneController.dispose();
     super.dispose();
   }
 
@@ -64,9 +74,11 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
         .updateProfile(
           fullName: _nameController.text.trim(),
           phone: _phoneController.text.trim(),
-          qualification: _qualificationController.text.trim(),
-          educationLevel: _educationLevelController.text.trim(),
-          preferredCategory: _categoryController.text.trim(),
+          alternatePhone: _alternatePhoneController.text.trim(),
+          permanentAddress: _permanentAddressController.text.trim(),
+          emergencyContactName: _emergencyNameController.text.trim(),
+          emergencyContactRelation: _emergencyRelationController.text.trim(),
+          emergencyContactPhone: _emergencyPhoneController.text.trim(),
         );
 
     if (!mounted) return;
@@ -211,30 +223,36 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
                         icon: Icons.alternate_email_rounded,
                         isDark: isDark,
                       ),
+                      const SizedBox(height: 12),
+
+                      // Non-editable Academic Credentials & Program Callout
+                      _buildLockedField(
+                        label: 'Academic Credentials & Program (Registry Locked)',
+                        value: [
+                          if (widget.student.qualification != null &&
+                              widget.student.qualification!.trim().isNotEmpty)
+                            widget.student.qualification!.trim(),
+                          if (widget.student.preferredCategory != null &&
+                              widget.student.preferredCategory!
+                                  .trim()
+                                  .isNotEmpty)
+                            widget.student.preferredCategory!.trim(),
+                          if (widget.student.subscriptionPlan != null &&
+                              widget.student.subscriptionPlan!
+                                  .trim()
+                                  .isNotEmpty)
+                            widget.student.subscriptionPlan!.trim(),
+                        ].join(' • '),
+                        icon: Icons.school_outlined,
+                        isDark: isDark,
+                      ),
                       const SizedBox(height: 14),
 
                       // Section Header: Personal Contact Information
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.contact_mail_outlined,
-                            size: 15,
-                            color: isDark
-                                ? AppColors.darkTextSecondary
-                                : AppColors.primaryNavy,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Personal Contact Details',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: isDark
-                                  ? AppColors.darkTextPrimary
-                                  : AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
+                      _buildSectionHeader(
+                        icon: Icons.contact_mail_outlined,
+                        title: 'Contact Information',
+                        isDark: isDark,
                       ),
                       const SizedBox(height: 8),
 
@@ -256,7 +274,7 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
                       // Phone Number
                       _buildTextField(
                         controller: _phoneController,
-                        label: 'Contact Phone Number',
+                        label: 'Phone Number',
                         icon: Icons.phone_outlined,
                         isDark: isDark,
                         keyboardType: TextInputType.phone,
@@ -267,60 +285,67 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
                           return null;
                         },
                       ),
+                      const SizedBox(height: 12),
+
+                      // Alternate Phone
+                      _buildTextField(
+                        controller: _alternatePhoneController,
+                        label: 'Alternate Phone',
+                        icon: Icons.phone_iphone_outlined,
+                        isDark: isDark,
+                        keyboardType: TextInputType.phone,
+                        hint: 'Optional secondary phone number',
+                      ),
+                      const SizedBox(height: 12),
+
+                      // Permanent Address
+                      _buildTextField(
+                        controller: _permanentAddressController,
+                        label: 'Permanent Address',
+                        icon: Icons.location_on_outlined,
+                        isDark: isDark,
+                        keyboardType: TextInputType.streetAddress,
+                        maxLines: 2,
+                        hint: 'House/Street, City, State & PIN code',
+                      ),
                       const SizedBox(height: 16),
 
-                      // Section Header: Academic Background
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.school_outlined,
-                            size: 15,
-                            color: isDark
-                                ? AppColors.darkTextSecondary
-                                : AppColors.primaryNavy,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Academic Profile & Background',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: isDark
-                                  ? AppColors.darkTextPrimary
-                                  : AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
+                      // Section Header: Emergency Safety Contact
+                      _buildSectionHeader(
+                        icon: Icons.health_and_safety_outlined,
+                        title: 'Emergency Contact',
+                        isDark: isDark,
                       ),
                       const SizedBox(height: 8),
 
-                      // Qualification
+                      // Emergency Contact Name
                       _buildTextField(
-                        controller: _qualificationController,
-                        label: 'Medical / Academic Qualification',
-                        icon: Icons.workspace_premium_outlined,
+                        controller: _emergencyNameController,
+                        label: 'Emergency Contact Name',
+                        icon: Icons.person_pin_circle_outlined,
                         isDark: isDark,
-                        hint: 'e.g., MBBS, MD Emergency Medicine, B.Sc Nursing',
+                        hint: 'Full name of emergency contact person',
                       ),
                       const SizedBox(height: 12),
 
-                      // Education Level
+                      // Relationship to Scholar
                       _buildTextField(
-                        controller: _educationLevelController,
-                        label: 'Education Level',
-                        icon: Icons.school_outlined,
+                        controller: _emergencyRelationController,
+                        label: 'Relationship to Scholar',
+                        icon: Icons.family_restroom_rounded,
                         isDark: isDark,
-                        hint: 'e.g., Postgraduate, Undergraduate, Fellow',
+                        hint: 'e.g., Parent, Spouse, Sibling, Guardian',
                       ),
                       const SizedBox(height: 12),
 
-                      // Department / Preferred Category
+                      // Emergency Phone
                       _buildTextField(
-                        controller: _categoryController,
-                        label: 'Department / Clinical Focus',
-                        icon: Icons.local_hospital_outlined,
+                        controller: _emergencyPhoneController,
+                        label: 'Emergency Phone',
+                        icon: Icons.emergency_outlined,
                         isDark: isDark,
-                        hint: 'e.g., Emergency Medicine, Critical Care',
+                        keyboardType: TextInputType.phone,
+                        hint: '24x7 reachable emergency contact number',
                       ),
                       const SizedBox(height: 6),
                     ],
@@ -461,6 +486,31 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
     );
   }
 
+  Widget _buildSectionHeader({
+    required IconData icon,
+    required String title,
+    required bool isDark,
+  }) {
+    return Row(
+      children: [
+        Icon(
+          icon,
+          size: 15,
+          color: isDark ? AppColors.darkTextSecondary : AppColors.primaryNavy,
+        ),
+        const SizedBox(width: 6),
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildTextField({
     required TextEditingController controller,
     required String label,
@@ -468,11 +518,13 @@ class _EditProfileDialogState extends ConsumerState<EditProfileDialog> {
     required bool isDark,
     String? hint,
     TextInputType? keyboardType,
+    int maxLines = 1,
     String? Function(String?)? validator,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
+      maxLines: maxLines,
       validator: validator,
       style: TextStyle(
         fontSize: 13,

@@ -23,14 +23,16 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
 
   ProfileNotifier(this._repository, this._ref) : super(const ProfileState());
 
-  /// Updates student's personal contact details
+  /// Updates student's personal contact & emergency contact details
   Future<bool> updateProfile({
     required String fullName,
     required String phone,
-    String? qualification,
-    String? educationLevel,
-    String? preferredCategory,
+    String? alternatePhone,
+    String? permanentAddress,
     String? city,
+    String? emergencyContactName,
+    String? emergencyContactRelation,
+    String? emergencyContactPhone,
   }) async {
     final authState = _ref.read(authNotifierProvider);
     final student = authState.student;
@@ -54,10 +56,12 @@ class ProfileNotifier extends StateNotifier<ProfileState> {
         studentRecordId: student.studentRecordId,
         fullName: fullName,
         phone: phone,
-        qualification: qualification,
-        educationLevel: educationLevel,
-        preferredCategory: preferredCategory,
+        alternatePhone: alternatePhone,
+        permanentAddress: permanentAddress,
         city: city,
+        emergencyContactName: emergencyContactName,
+        emergencyContactRelation: emergencyContactRelation,
+        emergencyContactPhone: emergencyContactPhone,
       );
 
       // Propagate updated profile into the app's global AuthState

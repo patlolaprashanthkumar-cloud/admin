@@ -771,6 +771,18 @@ class StudentProfileScreen extends ConsumerWidget {
         ? student.phone!.trim()
         : 'Not provided';
 
+    final alternatePhone =
+        (student?.alternatePhone != null &&
+            student!.alternatePhone!.trim().isNotEmpty)
+        ? student.alternatePhone!.trim()
+        : 'Not provided';
+
+    final permanentAddress =
+        (student?.permanentAddress != null &&
+            student!.permanentAddress!.trim().isNotEmpty)
+        ? student.permanentAddress!.trim()
+        : 'Not provided';
+
     return AppCard(
       padding: const EdgeInsets.all(AppConstants.spacingMd),
       backgroundColor: isDark ? AppColors.darkSurface : AppColors.white,
@@ -878,13 +890,13 @@ class StudentProfileScreen extends ConsumerWidget {
           _buildInfoRow(
             context,
             'Alternate Phone',
-            'Not provided',
+            alternatePhone,
             icon: Icons.phone_iphone_outlined,
           ),
           _buildInfoRow(
             context,
             'Permanent Address',
-            'Not provided',
+            permanentAddress,
             icon: Icons.location_on_outlined,
           ),
         ],
@@ -992,19 +1004,28 @@ class StudentProfileScreen extends ConsumerWidget {
           _buildInfoRow(
             context,
             'Emergency Contact Name',
-            'Not provided',
+            (student?.emergencyContactName != null &&
+                    student!.emergencyContactName!.trim().isNotEmpty)
+                ? student.emergencyContactName!.trim()
+                : 'Not provided',
             icon: Icons.person_pin_circle_outlined,
           ),
           _buildInfoRow(
             context,
             'Relationship to Scholar',
-            'Not provided',
+            (student?.emergencyContactRelation != null &&
+                    student!.emergencyContactRelation!.trim().isNotEmpty)
+                ? student.emergencyContactRelation!.trim()
+                : 'Not provided',
             icon: Icons.family_restroom_rounded,
           ),
           _buildInfoRow(
             context,
             'Emergency Phone',
-            'Not provided',
+            (student?.emergencyContactPhone != null &&
+                    student!.emergencyContactPhone!.trim().isNotEmpty)
+                ? student.emergencyContactPhone!.trim()
+                : 'Not provided',
             icon: Icons.emergency_outlined,
           ),
           const SizedBox(height: 8),
@@ -1032,7 +1053,7 @@ class StudentProfileScreen extends ConsumerWidget {
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    'Emergency contact details may be registered with the institutional registrar or updated during administrative registration.',
+                    'Keep your emergency contact details up to date using the Update button above.',
                     style: TextStyle(
                       fontSize: 11,
                       height: 1.35,
