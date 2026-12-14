@@ -1,4 +1,4 @@
-package com.example.iiecm_instructor
+package com.iiecm.iiecm_instructor
 
 import io.flutter.embedding.android.FlutterActivity
 
